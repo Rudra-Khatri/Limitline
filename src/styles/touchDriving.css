@@ -1,0 +1,194 @@
+#ui-root {
+  --touch-bottom: max(clamp(14px, 6dvh, 30px), calc(env(safe-area-inset-bottom) + 7px));
+  --touch-pedal-height: clamp(74px, 24dvh, 111px);
+  --touch-steer-size: clamp(49px, 14.6dvh, 75px);
+  --touch-rail-size: 44px;
+  --touch-rail-gap: 5px;
+}
+
+@media (orientation: portrait) {
+  #ui-root {
+    --touch-bottom: max(16px, calc(env(safe-area-inset-bottom) + 7px));
+    --touch-pedal-height: clamp(83px, 13dvh, 108px);
+    --touch-steer-size: clamp(59px, 16vw, 72px);
+  }
+}
+
+.touch-driving[hidden], .touch-driving [hidden] { display: none; }
+.touch-driving {
+  position: fixed;
+  inset: auto 0 var(--touch-bottom);
+  z-index: 12;
+  pointer-events: none;
+  user-select: none;
+  touch-action: none;
+}
+
+.touch-bank {
+  position: absolute;
+  bottom: 0;
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}
+
+.touch-left { left: max(clamp(15px, 4.3vw, 54px), calc(env(safe-area-inset-left) + 6px)); }
+.touch-right { right: max(clamp(15px, 4.3vw, 54px), calc(env(safe-area-inset-right) + 6px)); justify-items: end; }
+
+.touch-rail, .touch-steering, .touch-pedals {
+  display: flex;
+  align-items: end;
+  gap: var(--touch-rail-gap);
+}
+
+.touch-driving button {
+  --touch-accent: #fff5e8;
+  --touch-face: #1a1715a6;
+  --touch-edge: #fcf1e17a;
+  position: relative;
+  isolation: isolate;
+  display: inline-grid;
+  place-content: center;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--touch-accent);
+  pointer-events: auto;
+  cursor: pointer;
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+  font: 750 10px/1 var(--font-sans);
+}
+.touch-driving button svg { width: 24px; height: 24px; pointer-events: none; }
+.touch-driving button span { pointer-events: none; }
+.touch-driving button::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  content: '';
+  border: 1px solid var(--touch-edge);
+  box-shadow: inset 0 1px #fff3e51c, 0 4px 10px #08050334;
+  background: linear-gradient(150deg, #eadad322, transparent 62%), var(--touch-face);
+  transition: background-color .09s ease, transform .09s ease, border-color .09s ease;
+  pointer-events: none;
+}
+
+.touch-rail button { width: var(--touch-rail-size); height: var(--touch-rail-size); gap: 1px; }
+.touch-rail button::before { inset: 6px; border-radius: 50%; border-color: #f8ede43b; }
+.touch-rail button svg { width: 18px; height: 18px; }
+.touch-rail button:has(span) { font-size: 8px; }
+.touch-rail button:has(span) svg { width: 16px; height: 16px; }
+
+.touch-steering button {
+  width: min(44vw, calc(2.8 * var(--touch-steer-size)));
+  height: var(--touch-steer-size);
+}
+.touch-steering button::before { border-radius: 18px; }
+.touch-steering button::after {
+  content: '';
+  position: absolute;
+  inset: 28% 9%;
+  background: linear-gradient(#fff8, #fff8) center / 100% 2px no-repeat,
+              linear-gradient(#fff8, #fff8) center / 2px 100% no-repeat;
+}
+.touch-steering i {
+  position: absolute;
+  left: clamp(15px, var(--level, 50%), 100% - 15px);
+  top: 14%;
+  height: 72%;
+  width: 24px;
+  transform: translateX(-50%);
+  border-radius: 12px;
+  background: var(--touch-accent);
+  box-shadow: 0 2px 6px #0006;
+  z-index: 1;
+}
+.touch-steering .touch-pressed i { background: #ff8882; }
+.touch-pedals button::after {
+  content: '';
+  position: absolute;
+  inset: 1px 4px;
+  border-radius: 12px;
+  transform: skewX(-11deg);
+  background: linear-gradient(to top, #ff939077 var(--level, 0%), transparent var(--level, 0%));
+  z-index: -1;
+}
+
+.touch-pedals { gap: clamp(8px, 2vw, 22px); }
+.touch-pedals button { height: var(--touch-pedal-height); }
+.touch-pedals button svg { width: 24px; height: 24px; stroke-width: 1.5; }
+.touch-pedals button::before { inset: 1px 4px; transform: skewX(-11deg); border-radius: 12px; }
+.touch-pedals [data-touch="brake"] {
+  width: clamp(56px, 8vw, 92px);
+  height: calc(var(--touch-pedal-height) * .9);
+}
+.touch-pedals [data-touch="throttle"] { width: clamp(53px, 7.2vw, 83px); }
+.touch-pedals [data-touch="throttle"]::before {
+  border-bottom-color: #fe777ca1;
+  background:
+    radial-gradient(ellipse at 50% 110%, #ff4a5370 0%, transparent 37%),
+    linear-gradient(140deg, #e1cdc724, transparent 54%),
+    var(--touch-face);
+}
+.touch-pedals [data-touch="throttle"] svg { width: 26px; height: 33px; margin-bottom: 16%; }
+
+.touch-driving button.touch-pressed,
+.touch-driving button:active {
+  --touch-face: #54413be8;
+  --touch-accent: #fff8f5;
+  --touch-edge: #ffb9b9;
+}
+.touch-driving [data-touch="brake"].touch-pressed { --touch-face: #7d3339; }
+.touch-pedals button:is(.touch-pressed, :active)::before { transform: translateY(2px) skewX(-11deg); }
+.touch-driving button[aria-pressed="true"] { --touch-accent: #fff5ec; --touch-face: #693137; --touch-edge: #ff767d; }
+.touch-driving button[data-available] { --touch-edge: #ffb268; }
+
+.touch-boost, .touch-manual { position: absolute; }
+.touch-boost { right: 0; bottom: calc(var(--touch-pedal-height) + 7px); }
+.touch-manual { left: 0; bottom: calc(var(--touch-steer-size) + var(--touch-rail-size) + 13px); }
+.touch-aux { padding-left: 3px; }
+.touch-tilt-fallback {
+  position: absolute;
+  white-space: nowrap;
+  bottom: calc(var(--touch-steer-size) + var(--touch-rail-size) * 2 + 14px);
+  margin: 0 0 4px;
+  padding: 4px 7px;
+  border-radius: 4px;
+  background: #1d1614e8;
+  color: #f2dfb8;
+  font: 700 10px/1.2 var(--font-sans);
+}
+.touch-driving button.touch-tilt-center {
+  width: clamp(101px, 16vw, 132px);
+  height: var(--touch-steer-size);
+  grid-auto-flow: row;
+  gap: 4px;
+  padding-bottom: 8px;
+}
+.touch-tilt-center::before { border-radius: 12px; }
+.touch-tilt-center i {
+  position: absolute;
+  bottom: 9px;
+  left: 17%;
+  width: 66%;
+  height: 2px;
+  background: #c7daec56;
+}
+.touch-tilt-center i::after {
+  content: '';
+  position: absolute;
+  top: -2px;
+  left: clamp(4%, calc(50% + var(--tilt, 0) * 43%), 96%);
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--interface-accent);
+  transform: translateX(-50%);
+}
+
+@media (orientation: portrait) {
+  .touch-left { left: max(12px, calc(env(safe-area-inset-left) + 6px)); }
+  .touch-right { right: max(12px, calc(env(safe-area-inset-right) + 6px)); }
+}

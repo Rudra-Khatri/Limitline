@@ -1,0 +1,65 @@
+.hud-tyre-board {
+  position: fixed;
+  right: calc(var(--hud-margin) + clamp(182px, 19vw, 274px));
+  bottom: clamp(12px, 3vh, 28px);
+  width: clamp(171px, 17vw, 232px);
+  padding: 7px 8px 6px;
+  border-bottom: 2px solid #a8c5e4;
+  background: linear-gradient(145deg, #223651ec, #101927ec 56%);
+  color: #f0f7ff;
+  box-shadow: 0 5px 15px #0308124d;
+  clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 0 100%);
+}
+
+.hud-tyre-title {
+  padding-left: 4px;
+  color: #e5f1ff;
+  font: 900 clamp(14px, 1.2vw, 18px) / 1 var(--font-display);
+  letter-spacing: .035em;
+  text-transform: uppercase;
+}
+
+.tyre-grid {
+  width: 100%;
+  margin-top: 5px;
+  table-layout: fixed;
+  border-collapse: collapse;
+  text-align: right;
+  font: 700 clamp(9px, .8vw, 12px) / 1.1 var(--font-mono);
+  white-space: nowrap;
+}
+.tyre-grid :is(th, td) { padding: 3px 2px; }
+.tyre-grid :is(th, td):first-child { text-align: left; }
+.tyre-grid thead { color: #b4cae3; font: 650 9px / 1.1 var(--font-sans); text-transform: uppercase; }
+.tyre-cell {
+  --tyre-state: #c8fb68;
+  --tyre-life: 100%;
+  border-top: 1px solid #9dbde42e;
+}
+.tyre-cell:nth-child(even) { background: #cfe7ff0b; }
+.tyre-cell:nth-child(3) { border-top-color: #9dbde478; }
+.tyre-cell th i { display: inline-block; width: 6px; height: 9px; margin-right: 4px; background: var(--tyre-state); transform: skewX(-11deg); }
+.tyre-cell td:nth-child(2) { color: var(--tyre-state); }
+.tyre-cell[data-tyre-state="cold"] { --tyre-state: #8ad8ff; }
+.tyre-cell[data-tyre-state="warm"] { --tyre-state: #ffd292; }
+.tyre-cell[data-tyre-state="hot"] { --tyre-state: #ff9c95; }
+.tyre-cell[data-brake-hot="true"] td:nth-child(3), .tyre-cell[data-tyre-low="true"] .tyre-life { color: #ff9c95; }
+.tyre-life i {
+  display: block;
+  height: 2px;
+  margin: 2px 0 0 6px;
+  background: linear-gradient(to right, currentColor var(--tyre-life), #c0d8f241 var(--tyre-life));
+}
+
+@media (max-width: 650px), (any-pointer: coarse) and (max-width: 720px), (any-pointer: coarse) and (max-height: 540px) {
+  .hud-tyre-board { display: none; }
+}
+
+/* Keep the outside swing of the GT chase camera clear of the tyre panel. */
+@media (min-height: 500px) {
+  .hud-gt-chase .hud-tyre-board {
+    right: var(--hud-margin);
+    bottom: calc(clamp(15px, 3vh, 32px) + clamp(174px, 18vw, 254px) + 48px);
+  }
+  .hud-gt-chase .hud-top-right { z-index: 1; }
+}

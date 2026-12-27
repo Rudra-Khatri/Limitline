@@ -1,0 +1,1166 @@
+import type { MarkSampler } from '../graphics/tyreMarks';
+import { TrackLayout } from './trackLayout';
+import { filterCarSpecular } from '../graphics/specularAntialiasing';
+import { batchTrackside } from './staticBatches';
+import { buildCircuitEnvironment } from './circuitEnvironment';
+import { buildGradeStructures, districtCrossing, districtKerbs, districtApron, kerbApronWidth } from './districtDetails';
+import { circuitLighting } from './nightLighting';
+import { scans } from '../graphics/realSurfaces';
+import * as THREE from 'three';
+import { buildCircuitPaint, finishPaint, paintGrain } from './circuitPaint';
+import { clamp, smoothstep } from '../core/math';
+import { getProceduralTextures, studioAsphalt, type StudioFinish } from '../graphics/textureGenerator';
+import { createFoliagePlacement } from './foliagePlacement';
+import { createGroundMaterial } from './groundMaterial';
+import { resolveTurfOptions, setTurfTime } from './scannedGround';
+import { buildRacingLine } from './racingLine';
+import { createTrackAsphalt } from './roadWear';
+import { buildTrackBarriers } from './trackBarriers';
+import { buildDebrisBarrierGroup, DEBRIS_UPRIGHT_BASE_Y, type DebrisPolylinePoint } from './debrisBarrier';
+import { buildTrackGrass } from './trackGrass';
+import { buildSpaTerrain, type SpaLandscape } from './spaTerrain';
+import { sharedMarking, addBoardCollision, circuitCatalog, isBoard } from './circuitAssets';
+import { originalSceneryTransform, buildBrakingBoards, buildMappedTrackside, createCircuitSign, venueSceneryItems } from './spaTrackside';
+import { PIT_BOX_OFFSET, PIT_SHOULDER_M, TRACK_SURFACE_LIFTS, type TrackSpline } from './trackSpline';
+import { buildValleyTerrain, type TerrainProfile, type ValleyTerrain } from './valleyTerrain';
+import { buildTrackGrandstands } from './trackGrandstands';
+import { buildVenueRunoffPaint, isPaintedApron } from './venueRunoff';
+import { buildVergeShellGrass, vergeBankLift, type VergeShellSample } from './vergeShellGrass';
+import { PIT_RETAINING_WIDTH, PIT_WALL_HEIGHT, PIT_WALL_WIDTH } from './trackWalls';
+import { buildPitStructures, type ReleaseLight } from './trackPitStructures';
+import { TEAMS } from '../sim/grid';
+import { paintPitBoxes } from './pitMarkings';
+import { PIT_BLEND_LINE_HALF_WIDTH, PIT_BLEND_LINE_OFFSET } from '../sim/pitStop';
+import type { SceneryTransform } from '../studio/placement';
+import { buildVergeFill } from '../studio/verge';
+import { appendEditedKerbs } from './editedKerbMesh';
+import type { GrassPaint } from '../studio/grassBrush';
+import type { StudioForest } from './forest';
+import { sceneryLayout, type AssetFootprint, type SceneryLayout } from '../studio/sceneryLayout';
+import type { StudioProp } from '../studio/project';
+
+export interface BuiltTrackObjects {
+  root: THREE.Group;
+  contacts: ReturnType<typeof createTrackAsphalt>['contacts'];
+  lighting: ReturnType<typeof circuitLighting>;
+  racingLineMesh: THREE.Mesh;
+  setWetness: (wetness: number, reflectiveDry?: boolean) => void;
+  updateRacingLine: ReturnType<typeof buildRacingLine>['update'];
+  racingPreview: ReturnType<typeof buildRacingLine>['preview'];
+  updateFoliageView: (camera: THREE.PerspectiveCamera, timeSec: number, detail: 0 | 1 | 2, compact?: boolean, grassDetail?: 0 | 1 | 2) => void;
+  readonly layout: TrackLayout;
+  dispose: () => void;
+  startingLightMats: THREE.MeshBasicMaterial[];
+  setReleaseLight: (team: number, state: ReleaseLight) => void;
+  tracksideGroup: THREE.Group;
+  terrainHeight: ValleyTerrain['heightAt'];
+  sampleMark: MarkSampler;
+  scenery: SceneryLayout;
+}
+
+export interface ClubScenery {
+  profile?: SpaLandscape['profile'];
+  forest?: StudioForest;
+  name: string;
+  accent: string;
+  terrain: TerrainProfile;
+}
+
+import { clipSurface } from './clipSurface';
+import { buildPitMergePaint } from './pitMerges';
+
+/**
+ * Builds the Spa-Francorchamps environment around the surveyed racing surface:
+ * - Counter-clockwise (+Y upward) asphalt ribbon with white lines & rubbered groove
+ * - Raised crimson/white apex & exit kerbs
+ * - Concrete aprons, gravel traps, and sloped embankments
+ * - Ardennes relief, orthophotography and woodland
+ * - Pit lane and Start/Finish gantry with five red lights
+ * - Safety barriers, grandstands, and optional dynamic racing line overlay
+ * - Instanced grass blades on green ground
+ */
+export function buildSpaScene(track: TrackSpline, cover: THREE.Texture, landscape?: SpaLandscape, club?: ClubScenery,
+  studio?: { name: string; finish?: StudioFinish; venueScenery?: Record<string, SceneryTransform | null>; grass?: GrassPaint;
+    forest?: StudioForest; props?: readonly StudioProp[]; sizes?: ReadonlyMap<string, AssetFootprint>;
+    assetName?: (id: string) => string }, _forestAtlas?: THREE.Texture, _foliageLight?: THREE.Color): BuiltTrackObjects {
+  const root = new THREE.Group();
+  const textures = getProceduralTextures();
+  const roadScan = studio ? undefined : scans.asphalt_track;
+  const roadMap = studio ? studioAsphalt(studio.finish) : roadScan?.map ?? textures.asphaltMap;
+  const roadRepeat = roadScan ? 5 : 2.4;
+  const venue = landscape?.profile ?? club?.profile;
+  const samples = track.samples;
+  const n = samples.length;
+  const outsidePit = (x: number, z: number) => track.getPitPavementEdge(x, z);
+
+  // 1. Main Asphalt Ribbon (CCW wound so normals face +Y UP!)
+  const asphaltPos: number[] = [];
+  const asphaltUvs: number[] = [];
+  const asphaltColors: number[] = [];
+  const asphaltAo: number[] = [];
+  const asphaltWear: number[] = [];
+  const asphaltIdx: number[] = [];
+  const edgePos: number[] = [];
+  const edgeIdx: number[] = [];
+  const edgeOffsets: number[] = [];
+  const edgeHalfWidth = 0.11;
+  const edgeFilterMargin = 0.24;
+  const edgeExtent = edgeHalfWidth + edgeFilterMargin;
+
+  const colsPerRow = 5;
+  const asphaltRepeats = Math.round(track.totalLength / roadRepeat);
+  for (let i = 0; i <= n; i++) {
+    const s = samples[i % n];
+    const vCoord = i * asphaltRepeats / n;
+    const hw = s.halfWidth;
+    const groove = clamp(s.racingOffset, -hw + 2.2, hw - 2.2);
+    const cornering = clamp(Math.abs(s.curvature) * 130, 0, 1);
+    const grooveWidth = 1.46 + 0.45 * cornering;
+    const offsets = [-hw, groove - grooveWidth, groove, groove + grooveWidth, hw];
+    const lapAngle = 2 * Math.PI * (i % n) / n;
+    const wear = 1 + 0.044 * Math.sin(lapAngle * 29) + 0.019 * Math.cos(lapAngle * 93);
+    // Bake long paving sections into the ribbon instead of evaluating them per pixel.
+    const patch = 0.075 * smoothstep(0.32, 0.55, Math.sin(lapAngle * 25));
+
+    for (let c = 0; c < colsPerRow; c++) {
+      const off = offsets[c];
+      asphaltPos.push(
+        s.pos.x + s.right.x * off,
+        s.pos.y + off * Math.sin(s.bankingRad) + TRACK_SURFACE_LIFTS.asphalt,
+        s.pos.z + s.right.z * off
+      );
+      asphaltUvs.push(off / roadRepeat, vCoord);
+      const rubber = c === 2 ? 0.055 + 0.14 * cornering : 0;
+      // Deeper baked contact occlusion along the outer edges where kerbs and barriers meet tarmac.
+      const edgeAo = c === 0 || c === colsPerRow - 1 ? 0.78 : (c === 1 || c === colsPerRow - 2 ? 0.95 : 1);
+      const shade = (1 - rubber) * wear * (1 + patch) * edgeAo;
+      asphaltColors.push(shade, shade, shade * (1 - patch * 0.45));
+      asphaltAo.push(edgeAo);
+      asphaltWear.push(0.5 + off / s.width, i / n, c === 2 ? 0.75 + 0.25 * cornering : 0);
+    }
+
+    for (const side of [-1, 1]) {
+      const center = side * (hw - edgeHalfWidth);
+      for (const offset of [-edgeExtent, edgeExtent]) {
+        const off = center + offset;
+        edgePos.push(s.pos.x + s.right.x * off,
+          s.pos.y + off * Math.sin(s.bankingRad) + TRACK_SURFACE_LIFTS.painted,
+          s.pos.z + s.right.z * off);
+        edgeOffsets.push(offset);
+      }
+    }
+  }
+
+  // CCW winding when viewed from +Y above: (r0+c, r1+c+1, r1+c) and (r0+c, r0+c+1, r1+c+1)
+  for (let i = 0; i < n; i++) {
+    for (const side of [0, 2]) {
+      const a = i * 4 + side;
+      const k = (a + 1) * 3;
+      if (track.isPitRoadOpening(edgePos[k], edgePos[k + 2])) continue;
+      edgeIdx.push(a, a + 5, a + 4, a, a + 1, a + 5);
+    }
+    const r0 = i * colsPerRow;
+    const r1 = (i + 1) * colsPerRow;
+    for (let c = 0; c < colsPerRow - 1; c++) {
+      asphaltIdx.push(r0 + c, r1 + c + 1, r1 + c);
+      asphaltIdx.push(r0 + c, r0 + c + 1, r1 + c + 1);
+    }
+  }
+
+  const asphaltGeom = new THREE.BufferGeometry();
+  asphaltGeom.setAttribute('position', new THREE.Float32BufferAttribute(asphaltPos, 3));
+  asphaltGeom.setAttribute('uv', new THREE.Float32BufferAttribute(asphaltUvs, 2));
+  asphaltGeom.setAttribute('color', new THREE.Float32BufferAttribute(asphaltColors, 3));
+  asphaltGeom.setAttribute('ao', new THREE.Float32BufferAttribute(asphaltAo, 1));
+  asphaltGeom.setIndex(asphaltIdx);
+  asphaltGeom.computeVertexNormals();
+
+  const asphalt = createTrackAsphalt(roadMap, track, venue?.brakingPoints, roadScan?.normalMap ?? textures.asphaltNormalMap, roadScan?.roughnessMap);
+  const asphaltMesh = new THREE.Mesh<THREE.BufferGeometry, THREE.Material>(asphaltGeom, asphalt.dry);
+  asphaltGeom.addEventListener('dispose', asphalt.dispose);
+  asphaltGeom.setAttribute('roadWear', new THREE.Float32BufferAttribute(asphaltWear, 3));
+  asphaltMesh.name = 'GP asphalt';
+  asphaltMesh.receiveShadow = true;
+  const visibleEdges = clipSurface(edgePos, edgeIdx, (x, z) => outsidePit(x, z) + 0.20,
+    [{ values: edgeOffsets, size: 1 }]);
+  const edgeGeom = new THREE.BufferGeometry();
+  edgeGeom.setAttribute('position', new THREE.Float32BufferAttribute(edgePos, 3));
+  edgeGeom.setAttribute('edgeOffset', new THREE.Float32BufferAttribute(edgeOffsets, 1));
+  edgeGeom.setIndex(visibleEdges);
+  const edgeMaterial = new THREE.MeshStandardMaterial({ color: 0xf6f6f1, roughness: 0.72, metalness: 0, transparent: true, depthWrite: false });
+  // Integrate the paint stripe across the pixel so it stays visible as it gets narrower in the distance.
+  edgeMaterial.customProgramCacheKey = () => 'paint-stripe';
+  filterCarSpecular(edgeMaterial, shader => {
+    paintGrain(shader);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float edgeOffset;\nvarying float vEdgeOffset;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvEdgeOffset = edgeOffset;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying float vEdgeOffset;')
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        float footprint = clamp(fwidth(vEdgeOffset), 0.0001, ${edgeFilterMargin * 2});
+        float left = smoothstep(-0.5 * footprint, 0.5 * footprint, vEdgeOffset + ${edgeHalfWidth});
+        float right = smoothstep(-0.5 * footprint, 0.5 * footprint, vEdgeOffset - ${edgeHalfWidth});
+        diffuseColor.a *= left - right;
+      `);
+  });
+  edgeGeom.computeVertexNormals();
+  const edgePaint = new THREE.Mesh(edgeGeom, edgeMaterial);
+  edgePaint.name = 'Track edge paint';
+  edgePaint.receiveShadow = true;
+  root.add(asphaltMesh, edgePaint);
+
+  const sfStrip = buildFinishPaint(track, textures.chequeredMap, !!venue && !studio);
+  const gridPaint = buildCircuitPaint(track, studio ? undefined : venue?.id);
+  root.add(sfStrip, gridPaint);
+
+  // 3. Raised Painted Kerbs (Left & Right, CCW +Y UP)
+  const details = venue && !studio ? districtKerbs(track,venue.id) : undefined;
+  const kerbPos: number[] = details?.positions ?? [];
+  const kerbUvs: number[] = details?.stripeUV ?? [];
+  const kerbIdx: number[] = details?.indices ?? [];
+  let kerbVertOffset = 0;
+
+  const appendKerbSegment = (startIdx: number, endIdx: number, side: 'left' | 'right') => {
+    const segCount = endIdx - startIdx;
+    if (segCount < 2) return;
+    const sign = side === 'left' ? -1 : 1;
+
+    for (let k = 0; k <= segCount; k++) {
+      const s = samples[(startIdx + k) % n];
+      const hw = s.halfWidth;
+      const inOff = sign * (hw + 0.01);
+      const outOff = sign * (hw + track.kerbWidth);
+
+      const yIn = s.pos.y + inOff * Math.sin(s.bankingRad) + TRACK_SURFACE_LIFTS.kerbInner;
+      const yOut = s.pos.y + outOff * Math.sin(s.bankingRad) + TRACK_SURFACE_LIFTS.kerbOuter;
+
+      const x0 = s.pos.x + s.right.x * inOff;
+      const z0 = s.pos.z + s.right.z * inOff;
+      const x1 = s.pos.x + s.right.x * outOff;
+      const z1 = s.pos.z + s.right.z * outOff;
+
+      // Always store left vertex first, right vertex second so winding is uniform
+      if (side === 'left') {
+        kerbPos.push(x1, yOut, z1, x0, yIn, z0);
+        kerbColors.push(0.82, 0.82, 0.82, 0.90, 0.90, 0.90);
+        kerbAo.push(0.82, 0.90);
+      } else {
+        kerbPos.push(x0, yIn, z0, x1, yOut, z1);
+        kerbColors.push(0.90, 0.90, 0.90, 0.82, 0.82, 0.82);
+        kerbAo.push(0.90, 0.82);
+      }
+      const vCoord = k * 0.9;
+      kerbUvs.push(0, vCoord, 1, vCoord);
+    }
+
+    for (let k = 0; k < segCount; k++) {
+      const a = kerbVertOffset + k * 2;
+      const b = a + 2;
+      kerbIdx.push(a, b + 1, b, a, a + 1, b + 1);
+    }
+    kerbVertOffset += (segCount + 1) * 2;
+  };
+
+  const kerbColors: number[] = details?.colors ?? [];
+  const kerbAo: number[] = [];
+  const editedKerbs = !!details || track.kerbZones.some(zone => zone.profile !== undefined);
+  if (!details && editedKerbs) appendEditedKerbs(track, kerbPos, kerbIdx, kerbColors);
+  if (!editedKerbs) for (const side of ['left', 'right'] as const) {
+    let segStart: number | null = null;
+    for (let i = 0; i < n; i++) {
+      const sample = samples[i];
+      const edge = sample.halfWidth * (side === 'left' ? -1 : 1);
+      const active = (side === 'left' ? sample.kerbLeft : sample.kerbRight) &&
+        !track.isPitRoadOpening(sample.pos.x + sample.right.x * edge, sample.pos.z + sample.right.z * edge);
+      if (active && segStart === null) segStart = i;
+      if (!active && segStart !== null) {
+        appendKerbSegment(segStart, i, side);
+        segStart = null;
+      }
+    }
+    if (segStart !== null) appendKerbSegment(segStart, n, side);
+  }
+
+  let kerbMat: THREE.MeshLambertMaterial | THREE.MeshStandardMaterial | undefined;
+  if (kerbPos.length > 0) {
+    const visibleKerbs = clipSurface(kerbPos, kerbIdx, outsidePit, editedKerbs ?
+      [{ values: kerbColors, size: 3 }, ...(details ? [{ values: kerbUvs, size: 2 }] : [])] : [{ values: kerbUvs, size: 2 }, { values: kerbColors, size: 3 }, { values: kerbAo, size: 1 }]);
+    const kerbGeom = new THREE.BufferGeometry();
+    kerbGeom.setAttribute('position', new THREE.Float32BufferAttribute(kerbPos, 3));
+    if (details) kerbGeom.setAttribute('uv', new THREE.Float32BufferAttribute(kerbUvs, 2));
+    if (editedKerbs) kerbGeom.setAttribute('color', new THREE.Float32BufferAttribute(kerbColors, 3));
+    else {
+      kerbGeom.setAttribute('uv', new THREE.Float32BufferAttribute(kerbUvs, 2));
+      kerbGeom.setAttribute('color', new THREE.Float32BufferAttribute(kerbColors, 3));
+      kerbGeom.setAttribute('ao', new THREE.Float32BufferAttribute(kerbAo, 1));
+    }
+    kerbGeom.setIndex(visibleKerbs);
+    kerbGeom.computeVertexNormals();
+    kerbMat = editedKerbs
+      ? new THREE.MeshStandardMaterial({ map: details?.stripes ?? null, vertexColors: true, roughness: 0.84, metalness: 0.0, side: details ? THREE.DoubleSide : THREE.FrontSide })
+      : new THREE.MeshStandardMaterial({
+          map: textures.kerbMap,
+          normalMap: textures.kerbNormalMap,
+          normalScale: new THREE.Vector2(0.85, 0.85),
+          vertexColors: true,
+          roughness: 0.84,
+          metalness: 0.02,
+          side: details ? THREE.DoubleSide : THREE.FrontSide,
+        });
+    if (details) finishPaint(kerbMat);
+    const kerbMesh = new THREE.Mesh(kerbGeom, kerbMat);
+    kerbMesh.name = 'GP kerbs';
+    kerbMesh.receiveShadow = true;
+    root.add(kerbMesh);
+  }
+
+  // 4. Runoff Aprons (Concrete / Gravel / Verge) + Safety Barriers (CCW +Y UP)
+  const runoffPos: number[] = [];
+  const runoffUvs: number[] = [];
+  const runoffColors: number[] = [];
+  const runoffCover: number[] = [];
+  const runoffTurf: number[] = [];
+  const runoffDir: number[] = [];
+  const apronColor = new THREE.Color(0x666c68);
+  const gravelColor = new THREE.Color(0x9a8972);
+  const vergeEdgeColor = new THREE.Color(0x3a6421);
+  const vergeColor = new THREE.Color(0x234715);
+  const turf = new THREE.Color();
+  const runoffIdx: number[] = [];
+
+  // Smoothly feather binary gravelLeft/gravelRight flags along the track (~±20 m)
+  // so gravel traps blend organically into grass instead of snapping across one quad.
+  const gravelWLeft = new Float32Array(n);
+  const gravelWRight = new Float32Array(n);
+  const gravelRadius = 4;
+  for (let i = 0; i < n; i++) {
+    let sumL = 0, sumR = 0, wt = 0;
+    for (let k = -gravelRadius; k <= gravelRadius; k++) {
+      const w = gravelRadius + 1 - Math.abs(k);
+      const nb = samples[(i + k + n) % n];
+      sumL += (nb.gravelLeft ? 1 : 0) * w;
+      sumR += (nb.gravelRight ? 1 : 0) * w;
+      wt += w;
+    }
+    gravelWLeft[i] = sumL / wt;
+    gravelWRight[i] = sumR / wt;
+  }
+
+  // Pull the visual turf edge right next to the white line / kerb on grass sections
+  // (like Zandvoort / Silverstone / Spa), while preserving full aprons at pit lane and painted escapes.
+  const pavedStreet = venue?.region === 'city' || ['district-04', 'district-14'].includes(venue?.id ?? '');
+  const rawEdgeL = new Float32Array(n);
+  const rawEdgeR = new Float32Array(n);
+  const rawBankL = new Float32Array(n);
+  const rawBankR = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const s = samples[i];
+    const nearPit = s.s <= track.pitLane.exitS + 16 || s.s >= track.pitLane.entryS - 16;
+    const organicLip = 0.11 + 0.08 * Math.sin(s.pos.x * 0.09 + s.pos.z * 0.07);
+    for (const side of [-1, 1] as const) {
+      const phys = track.apronWidth(s, side);
+      const hasKerb = side < 0 ? s.kerbLeft : s.kerbRight;
+      const gW = side < 0 ? gravelWLeft[i] : gravelWRight[i];
+      // Preserve full paved runoff ONLY at authored painted corner braking zones (not wide-verge straights like Buddh).
+      const paintedEscape = isPaintedApron(venue?.id, s.s, side) || (track.wideAprons && phys > 6);
+      const maxEdge = Math.max(0.12, (side < 0 ? -s.leftBarrier : s.rightBarrier) - s.halfWidth - 0.12);
+      const target = pavedStreet || paintedEscape || nearPit ? phys : hasKerb ? (details ? kerbApronWidth(track, s, side) : track.kerbWidth + .05) : organicLip;
+      const edge = Math.min(maxEdge, target);
+      const bank = pavedStreet || paintedEscape || nearPit ? 0 : Math.max(0, 1 - gW * 1.15);
+      if (side < 0) { rawEdgeL[i] = edge; rawBankL[i] = bank; }
+      else { rawEdgeR[i] = edge; rawBankR[i] = bank; }
+    }
+  }
+  const edgeL = new Float32Array(n);
+  const edgeR = new Float32Array(n);
+  const bankL = new Float32Array(n);
+  const bankR = new Float32Array(n);
+  const smoothR = 3;
+  for (let i = 0; i < n; i++) {
+    let eL = 0, eR = 0, bL = 0, bR = 0, wt = 0;
+    for (let k = -smoothR; k <= smoothR; k++) {
+      const w = smoothR + 1 - Math.abs(k);
+      const j = (i + k + n) % n;
+      eL += rawEdgeL[j] * w; eR += rawEdgeR[j] * w;
+      bL += rawBankL[j] * w; bR += rawBankR[j] * w;
+      wt += w;
+    }
+    edgeL[i] = eL / wt; edgeR[i] = eR / wt;
+    bankL[i] = bL / wt; bankR[i] = bR / wt;
+  }
+
+  let shoulderPaint: THREE.MeshStandardMaterial | undefined;
+  if (details && venue) {
+    const { apron, faces, uv } = districtApron(track, venue.id, edgeL, edgeR);
+    const paint = new THREE.BufferGeometry();
+    paint.setIndex(clipSurface(apron, faces, outsidePit, [{ values: uv, size: 2 }]));
+    paint.setAttribute('position', new THREE.Float32BufferAttribute(apron, 3));
+    paint.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    paint.computeVertexNormals();
+    // The GLB material expects its original COLOR_0. Our curved replacement
+    // has only UVs, so use the texture without the absent vertex multiplier.
+    shoulderPaint = new THREE.MeshStandardMaterial({
+      map: (details.material as THREE.MeshStandardMaterial).map, roughness: 0.82,
+    });
+    finishPaint(shoulderPaint);
+    const strips = new THREE.Mesh(paint, shoulderPaint);
+    strips.receiveShadow = true;
+    strips.name = 'District runoff';
+    root.add(strips);
+  }
+
+  // Non-uniform transverse spacing concentrates smooth vertices right at the curved grass lip.
+  const VERGE_T = [0, 0.06, 0.16, 0.34, 0.58, 0.80, 1.0] as const;
+  const APRON_T = [0, 0.5, 1.0] as const;
+  const dust = new THREE.Color(0x6e5c40);
+  const spans = [6, 2, 2, 6];
+  const runCols = spans.reduce((sum, span) => sum + span + 1, 0);
+  for (let i = 0; i <= n; i++) {
+    const idx = i % n;
+    const s = samples[idx];
+    const hw = s.halfWidth;
+    const lBar = s.leftBarrier;
+    const rBar = s.rightBarrier;
+    const leftApron = Math.max(lBar + 0.20, -hw - edgeL[idx]);
+    const rightApron = Math.min(rBar - 0.20, hw + edgeR[idx]);
+    const offsets = [lBar, leftApron, leftApron, -hw, hw, rightApron, rightApron, rBar];
+    const bank = Math.sin(s.bankingRad);
+    const lapFrac = i / n;
+    const cornerScuff = smoothstep(0.004, 0.018, Math.abs(s.curvature));
+    for (let strip = 0; strip < spans.length; strip++) {
+      const subdivisions = spans[strip];
+      const from = offsets[strip * 2];
+      const to = offsets[strip * 2 + 1];
+      const bankFrom = clamp(from, -hw - 2, hw + 2) * bank;
+      const bankTo = clamp(to, -hw - 2, hw + 2) * bank;
+      const left = strip < 2;
+      const isVerge = strip === 0 || strip === 3;
+      const gravelW = left ? gravelWLeft[idx] : gravelWRight[idx];
+      const apron = left ? -leftApron - hw : rightApron - hw;
+      const vergeSpan = Math.max(1.0, (left ? -lBar : rBar) - hw - apron);
+      const bankStrength = left ? bankL[idx] : bankR[idx];
+      for (let col = 0; col <= subdivisions; col++) {
+        const t = isVerge
+          ? (strip === 0 ? 1 - VERGE_T[subdivisions - col] : VERGE_T[col])
+          : APRON_T[col];
+        const off = THREE.MathUtils.lerp(from, to, t);
+        const wx = s.pos.x + s.right.x * off;
+        const wz = s.pos.z + s.right.z * off;
+        const distance = Math.abs(off) - hw;
+        const distFromGrass = Math.max(0, distance - apron);
+        const outer = clamp(distFromGrass / vergeSpan, 0, 1);
+        const pitGap = outsidePit(wx, wz);
+
+        // Sculpted rolling earth bank: tarmac sits slightly recessed inside natural curved turf
+        // (never a plain flat plane or straight vertical cut, never overlapping asphalt, and tucked
+        // cleanly at the barrier foot so lower rails and Tecpro/tyre rows stay fully visible).
+        let bankLift = 0;
+        if (isVerge && bankStrength > 0.001 && pitGap >= PIT_SHOULDER_M) {
+          const pitFade = smoothstep(PIT_SHOULDER_M, PIT_SHOULDER_M + 4.0, pitGap);
+          bankLift = vergeBankLift(distFromGrass, vergeSpan, outer, wx, wz, bankStrength, pitFade);
+        }
+
+        const wy = (Math.abs(off) > hw && pitGap < PIT_SHOULDER_M
+          ? track.queryGround(wx, wz, s.s).groundY
+          : s.pos.y + THREE.MathUtils.lerp(bankFrom, bankTo, t) + bankLift) + TRACK_SURFACE_LIFTS.runoff;
+        runoffPos.push(wx, wy, wz);
+        runoffUvs.push(wx * 0.22, wz * 0.22);
+
+        runoffTurf.push(distance - apron, lapFrac, outer, pavedStreet ? 0 : cornerScuff * (1 - gravelW));
+        runoffDir.push(s.tangent.x, s.tangent.z);
+
+        if (pavedStreet) {
+          apronColor.toArray(runoffColors, runoffColors.length);
+          runoffCover.push(0, 0);
+        } else {
+          // On tight grass edges, transition right over a crisp organic sandy soil crease beside the white line.
+          const fadeWidth = Math.min(apron, bankStrength > 0.2 ? 0.36 : 3.2);
+          const start = Math.max(0, apron - fadeWidth);
+          const blend = smoothstep(start, apron + (bankStrength > 0.2 ? 0.16 : 0), distance);
+          const grassW = (1 - gravelW) * blend * (0.85 + outer * 0.15);
+          const soilW = scans.gravel
+            ? clamp(gravelW + (1 - gravelW) * (1 - blend), 0, 1)
+            : blend * (0.08 + outer * 0.14);
+          turf.copy(vergeEdgeColor).lerp(vergeColor, outer).lerp(gravelColor, gravelW);
+          turf.lerp(dust, 1 - blend).lerp(apronColor, 1 - smoothstep(start - 0.01, start + Math.max(0.25, fadeWidth * 0.5), distance));
+          turf.toArray(runoffColors, runoffColors.length);
+          runoffCover.push(grassW, soilW);
+        }
+      }
+    }
+  }
+
+  for (let i = 0; i < n; i++) {
+    let r0 = i * runCols;
+    for (const subdivisions of spans) {
+      for (let col = 0; col < subdivisions; col++) {
+        const a = r0 + col;
+        const b = a + runCols;
+        runoffIdx.push(a, b + 1, b, a, a + 1, b + 1);
+      }
+      r0 += subdivisions + 1;
+    }
+  }
+
+  const visibleRunoff = clipSurface(runoffPos, runoffIdx, (x, z) => outsidePit(x, z) - 0.75, [
+    { values: runoffUvs, size: 2 },
+    { values: runoffColors, size: 3 },
+    { values: runoffCover, size: 2 },
+    { values: runoffTurf, size: 4 },
+    { values: runoffDir, size: 2 },
+  ]);
+  const runoffGeom = new THREE.BufferGeometry();
+  runoffGeom.setAttribute('position', new THREE.Float32BufferAttribute(runoffPos, 3));
+  runoffGeom.setAttribute('uv', new THREE.Float32BufferAttribute(runoffUvs, 2));
+  runoffGeom.setAttribute('color', new THREE.Float32BufferAttribute(runoffColors, 3));
+  runoffGeom.setAttribute('groundCover', new THREE.Float32BufferAttribute(runoffCover, 2));
+  runoffGeom.setAttribute('turfFrame', new THREE.Float32BufferAttribute(runoffTurf, 4));
+  runoffGeom.setAttribute('turfDir', new THREE.Float32BufferAttribute(runoffDir, 2));
+  runoffGeom.setIndex(visibleRunoff);
+  runoffGeom.computeVertexNormals();
+  const turfOptions = resolveTurfOptions(venue?.id, club?.terrain, Boolean(landscape), track.totalLength);
+  const runoffMesh = new THREE.Mesh(runoffGeom, createGroundMaterial(cover, undefined, venue?.id === 'red-bull-ring', false, turfOptions));
+  runoffMesh.name = 'GP runoff';
+  runoffMesh.receiveShadow = true;
+  root.add(runoffMesh);
+
+  // Build real 3D volumetric grass shells + white-line blade fringe directly over the raised turf banks.
+  let shellGrass: ReturnType<typeof buildVergeShellGrass> | undefined;
+  const shellOffsets = [0.0, 0.38, 0.82, 2.1, 4.2, 6.4] as const;
+  if (!pavedStreet) {
+    const shellRows: VergeShellSample[][] = [];
+    for (const side of [-1, 1] as const) {
+      for (let i = 0; i <= n; i++) {
+        const idx = i % n;
+        const s = samples[idx];
+        const hw = s.halfWidth;
+        const bar = side < 0 ? -s.leftBarrier : s.rightBarrier;
+        const apron = side < 0 ? edgeL[idx] : edgeR[idx];
+        const maxSpan = Math.max(0.25, bar - hw - apron);
+        const bankStrength = side < 0 ? bankL[idx] : bankR[idx];
+        const gW = side < 0 ? gravelWLeft[idx] : gravelWRight[idx];
+        const bank = Math.sin(s.bankingRad);
+        const row: VergeShellSample[] = [];
+        for (const d of shellOffsets) {
+          const distFromGrass = Math.min(d, maxSpan);
+          const off = side * (hw + apron + distFromGrass);
+          const wx = s.pos.x + s.right.x * off;
+          const wz = s.pos.z + s.right.z * off;
+          const pitGap = outsidePit(wx, wz);
+          const pitFade = pitGap < PIT_SHOULDER_M ? 0 : smoothstep(PIT_SHOULDER_M, PIT_SHOULDER_M + 4.0, pitGap);
+          const outer = clamp(distFromGrass / Math.max(1.0, maxSpan), 0, 1);
+          const lift = vergeBankLift(distFromGrass, Math.max(1.0, maxSpan), outer, wx, wz, bankStrength, pitFade);
+          const wy = (pitGap < PIT_SHOULDER_M
+            ? track.queryGround(wx, wz, s.s).groundY
+            : s.pos.y + clamp(off, -hw - 2, hw + 2) * bank + lift) + TRACK_SURFACE_LIFTS.runoff;
+          row.push({
+            wx, wy, wz,
+            nx: s.normal.x, ny: s.normal.y, nz: s.normal.z,
+            distFromGrass,
+            grassWeight: clamp((1 - gW) * pitFade, 0, 1),
+            bankStrength,
+            lapM: i === n ? track.totalLength : s.s,
+            outX: s.right.x * side,
+            outZ: s.right.z * side,
+            side,
+          });
+        }
+        shellRows.push(row);
+      }
+    }
+    shellGrass = buildVergeShellGrass(shellRows, shellOffsets.length, turfOptions);
+    root.add(shellGrass.group);
+  }
+
+  const terrain = landscape ? buildSpaTerrain(landscape, cover, track) :
+    buildValleyTerrain(track, cover, undefined, studio ? 'studio' : club?.terrain);
+  root.add(buildTrackBarriers(track, textures.barrierMap, textures.fenceMap, textures.barrierNormalMap, {
+    venueId: venue?.id,
+    terrainHeight: terrain.heightAt,
+    brakingPoints: venue?.brakingPoints,
+  }));
+  const apronPaint = venue && buildVenueRunoffPaint(track, venue.id);
+  if (apronPaint) {
+    finishPaint(apronPaint.material);
+    root.add(apronPaint);
+  }
+  const items = venue ? venueSceneryItems(track, venue) : [];
+  const scenery = sceneryLayout(track, items, studio?.venueScenery,
+    studio?.props ?? [], studio?.sizes ?? new Map(), studio?.assetName ?? (id => id));
+  // Only committed, visible advertising barriers are solid. Distance
+  // markers remain lightweight signs and never stop an escaping car.
+  for (const item of items) {
+    if (!item.modules || !isBoard(item.modules.asset) || scenery.blocked.has('venue:'+item.id)) continue;
+    const edit=studio?.venueScenery?.[item.id];
+    if (edit!==null) addBoardCollision(track,edit ?? originalSceneryTransform(item),item.width,item.depth,
+      circuitCatalog[item.modules.asset].height);
+  }
+  for (const prop of studio?.props ?? []) {
+    if (!isBoard(prop.assetId) || scenery.blocked.has('prop:'+prop.id)) continue;
+    const model=circuitCatalog[prop.assetId];
+    addBoardCollision(track,prop,model.width*prop.height/model.height,model.depth*prop.height/model.height,prop.height);
+  }
+  const mappedScenery = venue && buildMappedTrackside(track, terrain, venue, studio?.venueScenery, false, scenery.blocked, items);
+  const tracksideGroup = mappedScenery?.group ?? (studio ? new THREE.Group() : buildTrackGrandstands(track, terrain, club));
+  const bridge = venue && !studio && districtCrossing(track,venue.id,scenery.buildings,terrain.heightAt);
+  if (bridge) tracksideGroup.add(bridge);
+  const structure = venue && buildGradeStructures(track,venue.id,terrain.heightAt);
+  if (structure) root.add(structure);
+  if (venue && !studio) root.add(buildCircuitEnvironment(track, venue, terrain.heightAt));
+  const boxLines = venue && !studio && sharedMarking('PitBoxLines');
+  if (boxLines && track.pitLane.boxes) {
+    const marks = new THREE.InstancedMesh(boxLines.geometry,boxLines.material,TEAMS.length);
+    marks.name='Pit stop guides';
+    TEAMS.forEach((_,index)=>{
+      const {position,yaw}=track.getPitStation(track.getPitBoxDistance(index),track.pitLane.boxOffset)!;
+      const y=track.queryVisualGround(position.x,position.z).groundY;
+      marks.setMatrixAt(index,new THREE.Matrix4().makeRotationY(yaw).setPosition(position.x,y+0.01,position.z));
+    });
+    root.add(marks);
+  }
+  const pits = buildPitStructures(track, true, venue?.id);
+  const isOccupied = mappedScenery?.isOccupied;
+  const occupied = (x: number, z: number) => pits.isOccupied(x, z) || (isOccupied?.(x, z) ?? false);
+  const grass = buildTrackGrass(createFoliagePlacement(track, terrain, tracksideGroup, occupied), 1, studio?.grass);
+  if (!studio) batchTrackside(tracksideGroup);
+  root.add(terrain.group, tracksideGroup, grass.group);
+  if (!pavedStreet) root.add(buildVergeFill(track, terrain.heightAt));
+  if (landscape && !studio) {
+    const present = new Set(items.filter(item => item.modules?.board && !scenery.blocked.has('venue:' + item.id))
+      .map(item => item.id));
+    root.add(buildBrakingBoards(track, terrain, venue, present));
+  }
+  const pitMats = addPitLane(root, track, roadMap, textures.pitConcreteMap, textures.pitConcreteNormalMap, terrain, occupied, venue);
+  if (track.pitLane.joinStyle) root.add(buildPitMergePaint(track));
+  root.add(pits.group);
+
+  const { gantry, startingLightMats } = buildStartGantry(track,
+    studio?.name ?? venue?.name.toUpperCase() ?? club?.name ?? (landscape ? 'SPA  FRANCORCHAMPS' : 'VALDORO GRAND PRIX'),
+    venue?.accent ?? club?.accent ?? '#173336');
+  root.add(gantry);
+
+  const { mesh: racingLineMesh, update: updateRacingLine, preview: racingPreview } = buildRacingLine(track);
+  root.add(racingLineMesh);
+
+  asphalt.contacts.receive(edgeMaterial);
+  asphalt.contacts.receive(gridPaint.material);
+  if (shoulderPaint) asphalt.contacts.receive(shoulderPaint);
+  if (apronPaint) asphalt.contacts.receive(apronPaint.material);
+  asphalt.contacts.receive(sfStrip.material);
+  if (kerbMat instanceof THREE.MeshStandardMaterial) asphalt.contacts.receive(kerbMat);
+  asphalt.contacts.receive(runoffMesh.material);
+  if (pitMats) {
+    asphalt.contacts.receive(pitMats.pitMat);
+    asphalt.contacts.receive(pitMats.apronMat);
+    for (const mat of pitMats.paintMats) asphalt.contacts.receive(mat);
+  }
+  const lighting = circuitLighting(track, asphaltGeom.getAttribute('color') as THREE.BufferAttribute, terrain.heightAt);
+  const baseSetNight = lighting.setNight;
+  lighting.setNight = (active, gt) => {
+    baseSetNight(active, gt);
+    asphalt.setNight(active);
+  };
+
+  const layout = new TrackLayout(track, venue?.id);
+  // Read the same vertices used by the renderer. Re-evaluating the analytic
+  // mound at a wheel can put a mark above the tessellated bank or under it.
+  const runoffVertices = runoffGeom.getAttribute('position');
+  const markRowY = (row: number, left: boolean, distance: number, shells: boolean): number => {
+    const idx = row % n;
+    const s = samples[idx];
+    const bar = left ? -s.leftBarrier : s.rightBarrier;
+    const span = Math.max(0.20, bar - s.halfWidth - (left ? edgeL : edgeR)[idx]);
+    const u = clamp(distance / span, 0, 1);
+    let col = 0;
+    while (col < VERGE_T.length - 2 && u > VERGE_T[col + 1]) col++;
+    const f = (u - VERGE_T[col]) / (VERGE_T[col + 1] - VERGE_T[col]);
+    const v = row * runCols + (left ? 6 - col : runCols - 7 + col);
+    const base = THREE.MathUtils.lerp(runoffVertices.getY(v), runoffVertices.getY(v + (left ? -1 : 1)), f) + 0.021;
+    if (!shells || !shellGrass || distance >= 6.4) return base;
+    const strength = (left ? bankL : bankR)[idx] * (1 - smoothstep(4.4, 6.4, distance));
+    if (strength < 0.04) return base;
+    let c = 0;
+    while (c < shellOffsets.length - 2 && distance > shellOffsets[c + 1]) c++;
+    const t = clamp((distance - shellOffsets[c]) / Math.max(0.001, Math.min(span, shellOffsets[c + 1]) - shellOffsets[c]), 0, 1);
+    const k = (row + (left ? 0 : n + 1)) * shellOffsets.length + c;
+    const positions = shellGrass.basePositions;
+    const turfY = THREE.MathUtils.lerp(positions.getY(k), positions.getY(k + 1), t);
+    return Math.max(base, turfY + 0.021 + 0.047 * strength);
+  };
+  const sampleMark: MarkSampler = (x, z, hintS, shellActive, out) => {
+    const ground = track.queryVisualGround(x, z, hintS);
+    out.kind = 0;
+    out.y = ground.groundY + 0.021;
+    if (track.usesModelSurface) {
+      if (ground.surface === 'grass' || ground.surface === 'dirt') out.kind = 1;
+      if (ground.surface === 'gravel') out.kind = 2;
+      return;
+    }
+    if (pavedStreet || ground.onTrack || outsidePit(x, z) < PIT_SHOULDER_M) return;
+    const station = ground.trackS / track.totalLength * n;
+    const i = Math.floor(station) % n;
+    const j = (i + 1) % n;
+    const t = station - Math.floor(station);
+    const left = ground.trackOffset < 0;
+    const edges = left ? edgeL : edgeR;
+    const edge = THREE.MathUtils.lerp(samples[i].halfWidth + edges[i], samples[j].halfWidth + edges[j], t);
+    const distance = Math.abs(ground.trackOffset) - edge;
+    if (distance < 0) return;
+    const gravel = left ? gravelWLeft : gravelWRight;
+    out.kind = THREE.MathUtils.lerp(gravel[i], gravel[j], t) > 0.55 ? 2 : 1;
+    const shells = shellActive && out.kind === 1;
+    out.y = THREE.MathUtils.lerp(markRowY(i, left, distance, shells), markRowY(i + 1, left, distance, shells), t);
+  };
+  return {
+    layout,
+    root, contacts: asphalt.contacts,
+    lighting,
+    racingLineMesh,
+    setWetness(wetness, reflectiveDry = false) {
+      const { film, material } = asphalt.setWetness(wetness, reflectiveDry);
+      asphaltMesh.material = material;
+      sfStrip.material.roughness = 0.65 - 0.36 * film;
+      gridPaint.material.roughness = 0.78 - 0.48 * film;
+      if (shoulderPaint) shoulderPaint.roughness = 0.82 - 0.46 * film;
+      if (apronPaint) apronPaint.material.roughness = 0.86 - 0.48 * film;
+      edgeMaterial.roughness = 0.72 - 0.42 * film;
+      if (kerbMat) {
+        kerbMat.color.setScalar(1 - 0.24 * film);
+        if (kerbMat instanceof THREE.MeshStandardMaterial) kerbMat.roughness = 0.84 - 0.09 * film;
+      }
+      if (pitMats) {
+        for (const mat of pitMats.paintMats) mat.roughness = 0.76 - 0.45 * film;
+        pitMats.pitMat.color.setHex(0xc3c5c4).multiplyScalar(1 - 0.30 * film);
+        pitMats.apronMat.color.setHex(0xc3c2bb).multiplyScalar(1 - 0.22 * film);
+        pitMats.apronMat.roughness = 0.91 - 0.16 * film;
+      }
+    },
+    updateRacingLine, racingPreview,
+    updateFoliageView(camera, timeSec, detail, compact = false, grassDetail = detail) {
+      setTurfTime(timeSec);
+      grass.update(camera, timeSec, grassDetail, compact);
+      shellGrass?.update(grassDetail, camera.position);
+      mappedScenery?.updateDetail(camera, detail, compact);
+    },
+    dispose() {
+      layout.dispose();
+      shellGrass?.dispose();
+      gridPaint.material.map?.dispose();
+      details?.stripes.dispose();
+    },
+    startingLightMats,
+    setReleaseLight: pits.setReleaseLight,
+    tracksideGroup,
+    terrainHeight: terrain.heightAt,
+    sampleMark,
+    scenery,
+  };
+}
+
+function buildFinishPaint(track: TrackSpline, chequeredMap: THREE.Texture, district:boolean) {
+  const sfSample = track.getSampleAtS(0);
+  const stripe = district ? sharedMarking('FinishStripe') : undefined;
+  const finish = stripe ? new THREE.Mesh(stripe.geometry,stripe.material.clone()) : new THREE.Mesh(
+    new THREE.PlaneGeometry(sfSample.width - 0.5, 0.66),
+    new THREE.MeshStandardMaterial({ map: chequeredMap, roughness: 0.55 })
+  );
+  const right = new THREE.Vector3().copy(sfSample.right).normalize();
+  const up = new THREE.Vector3().copy(sfSample.normal).normalize();
+  const back = new THREE.Vector3().crossVectors(right, up).normalize();
+  finish.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, up, back));
+  if (stripe) finish.scale.x = (sfSample.width - 0.5) / 15.84;
+  else finish.rotateX(-Math.PI / 2);
+  finish.position.set(sfSample.pos.x, sfSample.pos.y + 0.032, sfSample.pos.z);
+  finish.receiveShadow = true;
+  finish.name = 'Start / finish paint';
+
+  return finish;
+}
+
+export function buildStartGantry(track: TrackSpline, name: string, accent: string, distance = 0) {
+  const sfSample = track.getSampleAtS(distance);
+  const finishYaw = Math.atan2(-sfSample.tangent.x, -sfSample.tangent.z);
+  const gantry = new THREE.Group();
+  gantry.position.copy(sfSample.pos);
+  gantry.rotation.y = finishYaw;
+  const gantrySteel = new THREE.MeshStandardMaterial({ color: 0x353b3e, metalness: 0.48, roughness: 0.62 });
+  const postOffset = sfSample.halfWidth + 2.4;
+  const bridge = new THREE.InstancedMesh(new THREE.BoxGeometry(), gantrySteel, 8);
+  const part = new THREE.Matrix4();
+  for (const side of [-1, 1]) {
+    bridge.setMatrixAt(side < 0 ? 0 : 1, part.makeScale(.62, 7.65, 1.22).setPosition(postOffset * side, 3.825, 0));
+  }
+  bridge.setMatrixAt(2, part.makeScale(postOffset * 2 + .9, 1.8, 1.5).setPosition(0, 6.75, 0));
+  for (let i = 0; i < 5; i++) {
+    bridge.setMatrixAt(3 + i, part.makeScale(.59, .78, .62).setPosition((i - 2) * .7, 5.5, .46));
+  }
+  const gantryBanner = new THREE.Mesh(
+    new THREE.PlaneGeometry(postOffset * 1.85, 1.63),
+    new THREE.MeshBasicMaterial({ map: createCircuitSign(name, '#e8edeb', accent) }),
+  );
+  gantryBanner.position.set(0, 6.75, 0.76);
+  gantry.add(bridge, gantryBanner);
+  const startingLightMats: THREE.MeshBasicMaterial[] = [];
+  for (let p = 0; p < 5; p++) {
+    const mat = new THREE.MeshBasicMaterial({ color: 0x280505 });
+    startingLightMats.push(mat);
+    const pod = new THREE.Mesh(new THREE.CylinderGeometry(0.215, 0.215, 0.13, 12), mat);
+    pod.rotation.x = Math.PI / 2;
+    pod.position.set((p - 2) * .7, 5.5, .82);
+    gantry.add(pod);
+  }
+  return { gantry, startingLightMats };
+}
+
+function addPitLane(root: THREE.Group, track: TrackSpline, asphaltMap: THREE.Texture, concreteMap: THREE.Texture,
+  concreteNormalMap: THREE.Texture, terrain: ValleyTerrain, isOccupied?: (x: number, z: number) => boolean,
+  venue?: SpaLandscape['profile']): { pitMat: THREE.MeshStandardMaterial; apronMat: THREE.MeshStandardMaterial; paintMats: THREE.MeshStandardMaterial[] } | undefined {
+  const { path, halfWidth, wall } = track.pitLane;
+  if (!path || !halfWidth || !wall) return;
+  const positions: number[] = [];
+  const uv: number[] = [];
+  const indices: number[] = [];
+  const paintPositions: number[] = [];
+  const paintIndices: number[] = [];
+  const blendPositions: number[] = [];
+  const blendIndices: number[] = [];
+  const boxPositions: number[] = [];
+  const boxIndices: number[] = [];
+  const shoulderPositions: number[] = [];
+  const shoulderIndices: number[] = [];
+  const apronPositions: number[] = [];
+  const apronUV: number[] = [];
+  const apronIndices: number[] = [];
+  const cols = 11;
+  const length = track.pitLength;
+  const steps = Math.ceil(length / 0.8);
+  const box = track.pitLane.boxOffset ?? PIT_BOX_OFFSET;
+  const serviceHalfWidth = track.pitLane.boxHalfWidth ?? 1.55;
+  const divider = box - serviceHalfWidth - 0.17;
+  const first = track.getPitBoxDistance(0);
+  const last = track.getPitBoxDistance(TEAMS.length - 1);
+
+  const roadEdge = (x: number, z: number): number => {
+    const grade = track.queryGround(x, z, undefined, 0);
+    return Math.abs(grade.trackOffset) - grade.trackHalfWidth;
+  };
+  for (let i = 0; i <= steps; i++) {
+    const distance = i * length / steps;
+    const laneWidth = track.getPitLaneHalfWidth(distance);
+    const rightWidth = track.getPitApronWidth(distance);
+    const frontage = isOccupied
+      ? THREE.MathUtils.smoothstep(distance, first - 36, first - 12) *
+        (1 - THREE.MathUtils.smoothstep(distance, last + 10, last + 29))
+      : 0;
+    const laneEdge = Math.min(rightWidth, THREE.MathUtils.lerp(laneWidth, divider, frontage));
+    const addVertex = (target: number[], offset: number, paintLift = 0) => {
+      const { position: { x, z } } = track.getPitStation(distance, offset)!;
+      const grade = track.queryGround(x, z, undefined, 0);
+      const y = grade.groundY + THREE.MathUtils.lerp(TRACK_SURFACE_LIFTS.asphalt, TRACK_SURFACE_LIFTS.pitlane, grade.pitGradeBlend);
+      target.push(x, y + paintLift, z);
+    };
+    for (let c = 0; c < cols; c++) {
+      const offset = THREE.MathUtils.lerp(-laneWidth, laneEdge, c / (cols - 1));
+      addVertex(positions, offset);
+      uv.push(offset * 0.2, distance * 0.2);
+    }
+    for (let col = 0; col < 6; col++) {
+      const offset = THREE.MathUtils.lerp(laneEdge, rightWidth, col / 5);
+      addVertex(apronPositions, offset);
+      apronUV.push(offset * 0.17, distance * 0.17);
+    }
+    for (const offset of [-laneWidth + 0.05, -laneWidth + 0.19, laneWidth - 0.19, laneWidth - 0.05]) {
+      addVertex(paintPositions, offset, 0.009);
+    }
+    for (const side of [-1, 1]) {
+      const near = side * ((side > 0 ? rightWidth : laneWidth) - 0.05);
+      addVertex(shoulderPositions, near, -0.013);
+      const edgeY = shoulderPositions.at(-2)!;
+      for (const t of [0.16, 0.36, 0.61, 0.82, 1]) {
+        const offset = near + side * t * PIT_SHOULDER_M;
+        const { position: { x, z } } = track.getPitStation(distance, offset)!;
+        const soil = terrain.heightAt(x, z);
+        const falloff = THREE.MathUtils.smoothstep(t, 0, 1);
+        let y = THREE.MathUtils.lerp(edgeY - 0.10 * t, soil - 0.04, falloff);
+        if (side < 0 && track.pitLane.tightRunoff) {
+          const gp = track.queryVisualGround(x, z);
+          const beyondEdge = Math.abs(gp.trackOffset) - track.getSampleAtS(gp.trackS).halfWidth;
+          if (gp.surface !== 'pitlane' && beyondEdge < 4.2) {
+            // The shoulder on the GP side must meet the verge below the paved apron.
+            const overlap = 1 - THREE.MathUtils.smoothstep(beyondEdge, 3.2, 4.2);
+            y -= Math.max(0, y - gp.groundY + 0.025) * overlap;
+          }
+        }
+        shoulderPositions.push(x, y, z);
+      }
+      if (i === 0) continue;
+      for (let j = 0; j < 5; j++) {
+        const c = (i - 1) * 12 + (side === 1 ? 6 + j : j);
+        if (side > 0) shoulderIndices.push(c, c + 13, c + 12, c, c + 1, c + 13);
+        else shoulderIndices.push(c, c + 12, c + 13, c, c + 13, c + 1);
+      }
+    }
+    if (i === 0) continue;
+    for (let col = 0; col < 5; col++) {
+      const j = (i - 1) * 6 + col;
+      apronIndices.push(j, j + 7, j + 6, j, j + 1, j + 7);
+    }
+    for (let c = 0; c < cols - 1; c++) {
+      const j = (i - 1) * cols + c;
+      indices.push(j, j + cols + 1, j + cols, j, j + 1, j + cols + 1);
+    }
+    const k = (i - 1) * 4;
+    paintIndices.push(k, k + 5, k + 4, k, k + 1, k + 5);
+    // The garage apron opens onto the fast lane. Its dashed separator is
+    // painted below, leaving the bay approaches open.
+    if (rightWidth < halfWidth + 0.20 && track.getPitApronWidth(distance - length / steps) < halfWidth + 0.20) {
+      paintIndices.push(k + 2, k + 7, k + 6, k + 2, k + 3, k + 7);
+    }
+  }
+  const paintVertex = (s: number, offset: number, vertices: number[]) => {
+    const { position: { x, z } } = track.getPitStation(s, offset)!;
+    vertices.push(x, track.queryVisualGround(x, z).groundY + 0.009, z);
+  };
+  const paintRect = (from: number, to: number, left: number, right: number,
+    vertices = paintPositions, faces = paintIndices) => {
+    const steps = Math.ceil((Math.min(to, length) - Math.max(from, 0)) / 1.5);
+    if (steps < 1) return;
+    for (let i = 0; i <= steps; i++) {
+      const distance = THREE.MathUtils.lerp(Math.max(0, from), Math.min(length, to), i / steps);
+      const index = vertices.length / 3;
+      for (const offset of [left, right]) paintVertex(distance, offset, vertices);
+      if (i > 0) faces.push(index - 2, index + 1, index, index - 2, index - 1, index + 1);
+    }
+  };
+  const arrowPositions: number[] = [];
+  const arrowIndices: number[] = [];
+  const speedControl = track.pitLane.speedControl;
+  if (speedControl) {
+    const [start, end] = speedControl;
+    paintRect(start, start + 0.35, -halfWidth + 0.12, halfWidth - 0.12);
+    paintRect(end, end + 0.35, -halfWidth + 0.12, halfWidth - 0.12);
+    for (let s = 26; s < start - 12; s += 16) {
+      const base = arrowPositions.length / 3;
+      const outline = [[0, -0.20], [0, 0.20], [1.55, 0.20], [1.55, 0.91],
+        [2.95, 0], [1.55, -0.91], [1.55, -0.20]];
+      for (const [along, offset] of outline) paintVertex(s + along, offset, arrowPositions);
+      for (const i of [0, 1, 2, 0, 2, 6, 6, 2, 4, 2, 3, 4, 6, 4, 5]) arrowIndices.push(base + i);
+    }
+    const merge = track.pitLane.mergeS ?? length - 20;
+    paintRect(end, merge, PIT_BLEND_LINE_OFFSET - PIT_BLEND_LINE_HALF_WIDTH,
+      PIT_BLEND_LINE_OFFSET + PIT_BLEND_LINE_HALF_WIDTH, blendPositions, blendIndices);
+  }
+  const layout = track.pitLane.boxes;
+  if (layout) {
+    for (let s = first - 23; s < last + 12; s += 5.5) {
+      paintRect(s, s + 3, divider - 0.08, divider + 0.08);
+    }
+  }
+  paintPitBoxes(track, (from, to, left, right) => paintRect(from, to, left, right, boxPositions, boxIndices));
+  const clearOfGp = (x: number, z: number) => roadEdge(x, z) + 0.035;
+  const paintClearance = (x: number, z: number) => {
+    const grade = track.queryGround(x, z, undefined, 0);
+    const seam = Math.abs(grade.trackOffset) - grade.trackHalfWidth - 0.12;
+    const wallRange = grade.trackS >= track.totalLength - wall.beforeFinish || grade.trackS <= wall.afterFinish;
+    const wallGap = wallRange ? Math.abs(grade.trackOffset - grade.trackHalfWidth - wall.shoulderM) - PIT_WALL_WIDTH / 2 - 0.08 : Infinity;
+    return Math.min(seam, wallGap, isOccupied?.(x, z) ? -1 : Infinity);
+  };
+  // Extend the seam a few centimetres under the main ribbon to close numerical gaps.
+  const visibleRoad = clipSurface(positions, indices, clearOfGp, [{ values: uv, size: 2 }]);
+  const visiblePaint = clipSurface(paintPositions, paintIndices, paintClearance);
+  const road = new THREE.BufferGeometry();
+  // Keep the tiny seam under the GP surface so the two layers cannot flicker.
+  const tuckUnderGp = (vertices: number[]) => {
+    for (let i = 0; i < vertices.length; i += 3) {
+      vertices[i + 1] -= 0.022 * (1 - smoothstep(-0.035, 0.10, roadEdge(vertices[i], vertices[i + 2])));
+    }
+  };
+  tuckUnderGp(positions);
+  road.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  road.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  road.setIndex(visibleRoad);
+  road.computeVertexNormals();
+  const pitMat = new THREE.MeshStandardMaterial({ color: 0xc3c5c4, map: asphaltMap, roughness: 0.92, metalness: 0.0 });
+  if (scans.asphalt_pit) Object.assign(pitMat, scans.asphalt_pit).normalScale.setScalar(0.42);
+  const pit = new THREE.Mesh(road, pitMat);
+  pit.receiveShadow = true;
+  pit.name = 'Mapped Spa pit lane';
+  const apronGeometry = new THREE.BufferGeometry();
+  const visibleApron = clipSurface(apronPositions, apronIndices,
+    (x, z) => isOccupied?.(x, z) ? -1 : clearOfGp(x, z), [{ values: apronUV, size: 2 }]);
+  tuckUnderGp(apronPositions);
+  apronGeometry.setAttribute('position', new THREE.Float32BufferAttribute(apronPositions, 3));
+  apronGeometry.setAttribute('uv', new THREE.Float32BufferAttribute(apronUV, 2));
+  apronGeometry.setIndex(visibleApron);
+  apronGeometry.computeVertexNormals();
+  const apronMat = new THREE.MeshStandardMaterial({
+    color: 0xc3c2bb, map: concreteMap, roughness: 0.90, normalMap: concreteNormalMap, normalScale: new THREE.Vector2(0.85, 0.85),
+  });
+  if (scans.asphalt_pit) Object.assign(apronMat, scans.asphalt_pit).normalScale.setScalar(0.42);
+  const apron = new THREE.Mesh(apronGeometry, apronMat);
+  apron.name = 'Paved garage apron';
+  apron.receiveShadow = true;
+  const paint = new THREE.BufferGeometry();
+  paint.setAttribute('position', new THREE.Float32BufferAttribute(paintPositions, 3));
+  paint.setIndex(visiblePaint);
+  const markings = new THREE.Mesh(paint, new THREE.MeshStandardMaterial({ color: 0xebece6, roughness: 0.76 }));
+  finishPaint(markings.material);
+  markings.name = 'Pit lane markings';
+  const servicePaint = new THREE.BufferGeometry();
+  servicePaint.setIndex(clipSurface(boxPositions, boxIndices, paintClearance));
+  servicePaint.setAttribute('position', new THREE.Float32BufferAttribute(boxPositions, 3));
+  const serviceMarkings = new THREE.Mesh(servicePaint, new THREE.MeshStandardMaterial({ color: 0xffc51b, roughness: 0.76 }));
+  serviceMarkings.name = 'Team pit box markings';
+  const blend = new THREE.BufferGeometry();
+  blend.setIndex(clipSurface(blendPositions, blendIndices, paintClearance));
+  blend.setAttribute('position', new THREE.Float32BufferAttribute(blendPositions, 3));
+  const blendLine = new THREE.Mesh(blend, markings.material);
+  blendLine.name = 'Pit exit blend line';
+  const shoulderGeometry = new THREE.BufferGeometry();
+  const visibleShoulders = clipSurface(shoulderPositions, shoulderIndices,
+    (x, z) => isOccupied?.(x, z) ? -1 : roadEdge(x, z) + 0.02);
+  shoulderGeometry.setAttribute('position', new THREE.Float32BufferAttribute(shoulderPositions, 3));
+  shoulderGeometry.setIndex(visibleShoulders);
+  shoulderGeometry.computeVertexNormals();
+  const shoulders = new THREE.Mesh(shoulderGeometry, new THREE.MeshStandardMaterial({
+    color: 0x777870,
+    roughness: 0.94,
+    metalness: 0.0,
+  }));
+  shoulders.name = 'Pit lane foundations and shoulders';
+  shoulders.receiveShadow = true;
+  const arrows = new THREE.BufferGeometry();
+  arrows.setIndex(clipSurface(arrowPositions, arrowIndices, paintClearance));
+  arrows.setAttribute('position', new THREE.Float32BufferAttribute(arrowPositions, 3));
+  const entryArrows = new THREE.Mesh(arrows, markings.material);
+  entryArrows.name = 'Pit entry arrows';
+  finishPaint(serviceMarkings.material);
+  for (const mesh of [markings, serviceMarkings, blendLine, entryArrows]) {
+    mesh.geometry.computeVertexNormals();
+    mesh.receiveShadow = true;
+  }
+  root.add(shoulders, pit, apron, markings, serviceMarkings, blendLine, entryArrows);
+  if (track.walls.pitRetainingRuns.length) {
+    const wallPositions: number[] = [];
+    const wallColors: number[] = [];
+    const wallAo: number[] = [];
+    const wallIndices: number[] = [];
+    const color = new THREE.Color();
+    const half = PIT_RETAINING_WIDTH / 2;
+    for (const run of track.walls.pitRetainingRuns) {
+      // The coping and wall face have separate normals. Each ring shares its
+      // vertices with the next station, so the faces sweep smoothly around the bend.
+      const profiles = [
+        { across: [-half, -half + 0.045], bottom: [-0.32, 0], top: [false, true], shade: 0x83877f, ao: [0.68, 1.0] },
+        { across: [-half + 0.045, half - 0.045], bottom: [0, 0], top: [true, true], shade: 0xd4d1c4, ao: [1.0, 1.0] },
+        { across: [half - 0.045, half], bottom: [0, -0.30], top: [true, false], shade: 0x8d9187, ao: [1.0, 0.68] },
+      ];
+      for (const profile of profiles) {
+        for (const [i, { position, right, height }] of run.entries()) {
+          const index = wallPositions.length / 3;
+          const seam = i % 10 === 0 ? 0.92 : 1;
+          for (let side = 0; side < 2; side++) {
+            const across = profile.across[side];
+            const contactAo = profile.ao[side] * seam;
+            color.setHex(profile.shade).multiplyScalar(contactAo);
+            wallPositions.push(position.x + right.x * across, position.y + (profile.top[side] ? height : profile.bottom[side]),
+              position.z + right.z * across);
+            color.toArray(wallColors, wallColors.length);
+            wallAo.push(contactAo);
+          }
+          if (i > 0) wallIndices.push(index - 2, index + 1, index, index - 2, index - 1, index + 1);
+        }
+      }
+    }
+    const retainingGeometry = new THREE.BufferGeometry();
+    retainingGeometry.setAttribute('position', new THREE.Float32BufferAttribute(wallPositions, 3));
+    retainingGeometry.setAttribute('color', new THREE.Float32BufferAttribute(wallColors, 3));
+    retainingGeometry.setAttribute('ao', new THREE.Float32BufferAttribute(wallAo, 1));
+    retainingGeometry.setIndex(wallIndices);
+    retainingGeometry.computeVertexNormals();
+    const retainingMat = new THREE.MeshStandardMaterial({ roughness: 0.91, vertexColors: true, side: THREE.DoubleSide });
+    const retaining = new THREE.Mesh(retainingGeometry, retainingMat);
+    retaining.name = 'Pit trench retaining walls';
+    retaining.castShadow = retaining.receiveShadow = true;
+    root.add(retaining);
+  }
+
+  const sections = track.walls.pitWallSections;
+  const concrete = new THREE.InstancedMesh(new THREE.BoxGeometry(PIT_WALL_WIDTH, PIT_WALL_HEIGHT, 1),
+    new THREE.MeshStandardMaterial({ color: 0xb6b5a7, roughness: 0.82 }), sections.length);
+  const wallCap = new THREE.InstancedMesh(new THREE.BoxGeometry(PIT_WALL_WIDTH + 0.07, 0.12, 1),
+    new THREE.MeshStandardMaterial({ color: 0x40484b, roughness: 0.75 }), sections.length);
+  const transform = new THREE.Object3D();
+  const axis = new THREE.Vector3(0, 0, -1);
+  const tangent = new THREE.Vector3();
+  sections.forEach(({ center, tangent: direction, length }, i) => {
+    transform.position.copy(center);
+    transform.quaternion.setFromUnitVectors(axis, tangent.copy(direction));
+    transform.scale.z = length;
+    transform.updateMatrix();
+    concrete.setMatrixAt(i, transform.matrix);
+    transform.position.y += PIT_WALL_HEIGHT / 2 + 0.04;
+    transform.updateMatrix();
+    wallCap.setMatrixAt(i, transform.matrix);
+  });
+  concrete.name = 'Spa pit wall';
+  concrete.castShadow = concrete.receiveShadow = true;
+  root.add(concrete, wallCap);
+  if (venue && sections.length > 0) addPitWallFence(root, sections, venue);
+  return { pitMat, apronMat, paintMats: [markings.material, serviceMarkings.material] };
+}
+
+function addPitWallFence(root: THREE.Group, sections: TrackSpline['walls']['pitWallSections'],
+  venue: NonNullable<SpaLandscape['profile']>): void {
+  const boards = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 0.63).rotateY(-Math.PI / 2),
+    new THREE.MeshStandardMaterial({ roughness: 0.78, metalness: 0.0, map: createCircuitSign(venue.id === 'red-bull-ring' ? 'SPIELBERG' :
+      venue.id === 'albert-park' ? 'MELBOURNE' : venue.id === 'buddh' ? 'BUDDH' : venue.name.toUpperCase(), '#e9ebed', venue.accent, 512) }),
+    Math.ceil(sections.length / 3));
+  const part = new THREE.Object3D();
+  const points: DebrisPolylinePoint[] = [];
+  for (const [i, { center, tangent, length }] of sections.entries()) {
+    part.rotation.set(0, Math.atan2(-tangent.x, -tangent.z), 0);
+    part.position.set(center.x, center.y, center.z);
+    if (i % 3 === 0) {
+      part.translateX(-PIT_WALL_WIDTH * 0.5 - 0.005);
+      part.scale.set(1, 1, Math.min(4.1, length * 0.88));
+      part.updateMatrix();
+      boards.setMatrixAt(i / 3, part.matrix);
+    }
+    const halfLen = length * 0.5 + 0.0175;
+    const hLen = Math.hypot(tangent.x, tangent.z) || 1;
+    // Track faces local -X (boards side); local +X points toward the pit lane so the overhang leans over the track.
+    const outX = -tangent.z / hLen;
+    const outZ = tangent.x / hLen;
+    const wallTopY = center.y + PIT_WALL_HEIGHT / 2 + 0.10;
+    const baseY = wallTopY - DEBRIS_UPRIGHT_BASE_Y;
+    if (i === 0) {
+      points.push({
+        x: center.x - tangent.x * halfLen,
+        y: center.y - tangent.y * halfLen,
+        z: center.z - tangent.z * halfLen,
+        outX,
+        outZ,
+        fullBarrier: false,
+        baseY: baseY - tangent.y * halfLen,
+        centerDepthOffset: 0,
+      });
+    }
+    points.push({
+      x: center.x + tangent.x * halfLen,
+      y: center.y + tangent.y * halfLen,
+      z: center.z + tangent.z * halfLen,
+      outX,
+      outZ,
+      fullBarrier: false,
+      baseY: baseY + tangent.y * halfLen,
+      centerDepthOffset: 0,
+    });
+  }
+  boards.receiveShadow = true;
+  root.add(boards);
+
+  const fenceGroup = buildDebrisBarrierGroup([{ points }], { mode: 'pitwall' });
+  if (fenceGroup) root.add(fenceGroup);
+}

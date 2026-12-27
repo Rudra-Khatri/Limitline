@@ -1,0 +1,190 @@
+@media (any-pointer: coarse) and (max-width: 720px), (any-pointer: coarse) and (max-height: 540px) {
+  .hud-root {
+    --hud-margin: clamp(12px, 3vw, 30px);
+    --hud-safe-left: max(var(--hud-margin), calc(env(safe-area-inset-left) + 8px));
+    --hud-safe-right: max(var(--hud-margin), calc(env(safe-area-inset-right) + 8px));
+    --hud-safe-top: max(8px, env(safe-area-inset-top));
+    --hud-ink: #fbf4eb;
+    --hud-red: #ff626a;
+    text-shadow: 0 1px 6px #080504, 0 1px 2px #070605;
+  }
+  .hud-root::before {
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    content: '';
+    background:
+      radial-gradient(ellipse at 0 0, #100c08a6, transparent 50%),
+      radial-gradient(ellipse at right top, #100c08a6, transparent 47%);
+    pointer-events: none;
+  }
+  .hud-is-hidden::before { display: none; }
+  .hud-top-left {
+    top: var(--hud-safe-top);
+    left: var(--hud-safe-left);
+    gap: 5px;
+  }
+  .hud-top-right {
+    top: calc(var(--hud-safe-top) + 45px);
+    right: var(--hud-safe-right);
+    gap: 5px;
+  }
+  .hud-actions { top: var(--hud-safe-top); right: var(--hud-safe-right); gap: clamp(1px, 1vw, 10px); }
+  .hud-is-hidden:not(.hud-session-paused) .hud-actions { display: flex; }
+  .hud-actions button {
+    min-width: 44px;
+    height: 44px;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--hud-ink);
+  }
+  .hud-actions button svg {
+    width: 21px;
+    height: 21px;
+    filter: drop-shadow(0 1px 4px #000);
+  }
+  .hud-actions button:active { border-color: #fff5; background: #fff1; }
+  .hud-actions #hud-pause-btn {
+    position: fixed;
+    top: var(--hud-safe-top);
+    left: var(--hud-safe-left);
+    border-color: #eee5db38;
+    background: linear-gradient(140deg, #eee0d126, #1a1614a3 62%);
+  }
+  .hud-camera strong, .hud-key, .hud-instruments, .controls-hint, .hud-sectors,
+  .hud-timing-row > :not(:first-child), #h-lap-lbl, #h-standings-title { display: none; }
+
+  .mobile-race-summary {
+    display: flex;
+    align-items: center;
+    gap: clamp(9px, 1.4vw, 16px);
+    min-height: 44px;
+    margin-left: 52px;
+    color: var(--hud-ink);
+    white-space: nowrap;
+  }
+  .mobile-race-summary > div {
+    position: relative;
+    display: flex;
+    align-items: baseline;
+    gap: 3px;
+    padding-left: 9px;
+  }
+  .mobile-race-summary > div[hidden] { display: none; }
+  .mobile-race-summary > div::before {
+    content: '';
+    position: absolute;
+    inset: 3px auto 1px 0;
+    width: 1px;
+    background: #fff7;
+    transform: skewX(-13deg);
+  }
+  .mobile-race-summary span, .mobile-race-summary small { font: italic 500 clamp(8px, 1.5vw, 13px)/1 var(--font-sans); }
+  .mobile-race-summary strong { font: italic 400 clamp(20px, 3.2vw, 35px)/1 var(--font-sans); }
+  .mobile-race-summary small:empty { display: none; }
+  .hud-timing {
+    width: fit-content;
+    padding: 0 1px 1px;
+    background: none;
+    border: 0;
+    box-shadow: none;
+  }
+  .hud-time { font: 500 11px/1 var(--font-mono); letter-spacing: 0; }
+
+  .hud-standings {
+    width: clamp(109px, 18vw, 170px);
+    padding: 0;
+    border: 0;
+    background: linear-gradient(90deg, #150f0abe, #150f0a00);
+    box-shadow: none;
+    overflow: hidden;
+  }
+  .standing-row {
+    min-height: 18px;
+    padding: 1px 5px;
+    grid-template-columns: 1.05rem minmax(0, 1fr) auto;
+    border-top: 1px solid #fff1;
+    background: transparent;
+    color: #f6ede3;
+    gap: 3px;
+    font: 500 clamp(9px, 1.4vw, 13px)/1.2 var(--font-sans);
+  }
+  .standing-driver { padding: 0; border-left: 0; }
+  .standing-player { border-left: 2px solid var(--hud-red); background: linear-gradient(90deg, #e7bdbb40, #e7bdbb00); color: #fff; }
+  .standing-player .standing-driver { color: #fff; }
+  #h-standings-list .standing-row:nth-child(n + 6):not(.standing-player) { display: none; }
+
+  .mobile-instruments {
+    width: clamp(116px, 18vw, 178px);
+    display: grid;
+    gap: 6px;
+    color: var(--hud-ink);
+    padding-top: 1px;
+  }
+  .mobile-speed-gear { display: grid; grid-template-columns: 1.42fr .75fr; text-align: center; }
+  .mobile-speed-gear div { display: grid; justify-items: center; min-width: 0; gap: 3px; }
+  .mobile-speed-gear div + div { position: relative; }
+  .mobile-speed-gear div + div::before {
+    content: '';
+    position: absolute;
+    inset: 3px auto 0 1px;
+    width: 1px;
+    transform: skewX(-12deg);
+    background: #fff6;
+  }
+  .mobile-speed-gear strong { font: italic 350 clamp(27px, 5vw, 58px)/.95 var(--font-sans); letter-spacing: -.065em; }
+  .mobile-speed-gear div + div strong { opacity: .83; }
+  .mobile-speed-gear span { font: italic 500 clamp(8px, 1.15vw, 11px)/1 var(--font-sans); opacity: .78; }
+  .mobile-tach, .mobile-tach > div {
+    height: 5px;
+    background: linear-gradient(90deg, #f5eadb 76%, #ff6c71 85%);
+  }
+  .mobile-tach {
+    position: relative;
+    background: #fff2;
+    margin: 2px 0 0;
+    transform: skewX(-12deg);
+    mask: repeating-linear-gradient(90deg, #000 0 1.5px, transparent 1.5px 5%);
+  }
+  .mobile-tach > div { background-size: clamp(116px, 18vw, 178px) 100%; }
+  .mobile-tach.at-shift > div { background: #ff515d; }
+  .mobile-assists { display: flex; justify-content: flex-end; gap: 9px; font: italic 500 9px/1 var(--font-sans); }
+  .mobile-assists span { display: flex; align-items: center; gap: 3px; }
+  .mobile-assists span[hidden] { display: none; }
+  .mobile-assists svg { width: 12px; height: 12px; }
+
+  .hud-bottom-left { bottom: calc(var(--touch-bottom) + var(--touch-steer-size) + var(--touch-rail-size) + 12px); left: var(--hud-safe-left); }
+  #h-minimap-slot {
+    width: clamp(62px, 9.5vw, 102px);
+    background: none;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    mask: linear-gradient(transparent, #000 22%, #000 76%, transparent);
+  }
+  .hud-pit-controls {
+    border-radius: 4px;
+    background: #161210ac;
+    border-color: #ded5c441;
+    box-shadow: none;
+    padding: 0 2px;
+    gap: 1px;
+  }
+  .hud-pit-controls select, .hud-pit-controls .btn { min-height: 44px; font-size: 9px; }
+  .hud-pit-controls select { max-width: 92px; background: transparent; border: 0; }
+  .hud-pit-controls .btn { background: transparent; border: 0; min-width: 44px; padding-inline: 5px; }
+  .hud-pit-status, .hud-radio { max-width: min(36vw, 165px); padding: 4px 6px; font-size: 10px; }
+  .hud-flag-badge { padding: 3px 5px; }
+}
+
+@media (any-pointer: coarse) and (orientation: portrait) and (max-width: 720px) {
+  .hud-root { --hud-margin: 12px; }
+  .hud-top-right { top: calc(var(--hud-safe-top) + 93px); }
+  .hud-bottom-left { bottom: calc(var(--touch-bottom) + var(--touch-steer-size) + 62px); }
+}
+
+@media (any-pointer: coarse) and (orientation: landscape) and (max-height: 370px) {
+  #h-standings-list .standing-row:nth-child(n + 4):not(.standing-player) { display: none; }
+}

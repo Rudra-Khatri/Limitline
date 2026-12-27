@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Limitline · Grand Prix maps</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;max-width:1440px;background:#0e1721;color:#f5f7fd;font:16px/1.5 system-ui;padding:3vw}
+h1{font-size:clamp(30px,5vw,64px);letter-spacing:-.045em;line-height:1.08;margin:20px 0 12px}
+a{color:#bbef68}p{max-width:72ch;color:#bfccdb}nav,header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
+nav{position:sticky;top:0;z-index:1;background:#0e1721;padding:14px 0;border-bottom:1px solid #364857}
+label{display:inline-flex;align-items:center;gap:6px}input{accent-color:#b8ef65;width:18px;height:18px}
+main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(330px,100%),1fr));gap:16px;margin:24px 0}
+article{background:#172635;padding:18px;border-top:2px solid #46617a}
+h2{font-size:20px;margin:0}small{font-variant-numeric:tabular-nums;color:#b9cbde}
+svg{width:100%;margin:12px auto;display:block;background-image:linear-gradient(#34516a44 1px,transparent 1px),linear-gradient(90deg,#34516a44 1px,transparent 1px);background-size:24px 24px}
+path{fill:none;stroke-linejoin:round;stroke-linecap:round}.source{stroke:#ff9c5d;stroke-width:6}.game{stroke:#e8f2ff;stroke-width:2.5}.pits{stroke:#74dcff;stroke-width:1.8}
+body:has(#source:not(:checked)) .source,body:has(#game:not(:checked)) .game,body:has(#pits:not(:checked)) .pits{display:none}
+</style>
+<header><b>LIMITLINE &nbsp; / &nbsp; CIRCUIT ATLAS</b><a href="/">Back to game</a></header>
+<h1>Grand Prix layouts</h1>
+<p>Compare all 27 updated routes with their geographic outlines. North is up. Each outline is centred and uniformly scaled to fit. The green dot marks the timing line. Toggle either layer to inspect tight turns and chicanes.</p>
+<nav><label style="color:#ff9c5d"><input id="source" type="checkbox" checked>Geographic reference</label><label><input id="game" type="checkbox" checked>In-game route</label><label style="color:#74dcff"><input id="pits" type="checkbox" checked>Pit lane</label></nav>
+<main></main>
+<p>Reference outlines derived from <a href="https://github.com/bacinger/f1-circuits">Tomislav Bacinger’s F1 circuits</a>. The game uses smoothed centrelines and approximate pit lanes. <a href="/assets/CREDITS.md">Credits and licences</a></p>
+<script type="module">
+const [routes,original]=await Promise.all(['districts','centreline-reference'].map(name=>fetch('/assets/circuits/'+name+'.json').then(r=>r.json())));
+function fit(points){
+ const bounds=axis=>{const a=points.map(p=>p[axis]);return [Math.min(...a),Math.max(...a)]};
+ const [l,r]=bounds(0),[t,b]=bounds(1),scale=Math.min(328/(r-l),198/(b-t));
+ return ([x,y])=>[(180+scale*(x-(l+r)/2)).toFixed(2),(115+scale*(y-(t+b)/2)).toFixed(2)];
+}
+const plan=([x,y,z])=>[x,z];
+for(const route of routes){
+ const raw=original[route.id],road=route.road.map(plan),project=fit(road),[x,y]=project(road[0]);
+ const path=(points,fn)=>'M'+points.map(fn).join('L');
+ document.querySelector('main').insertAdjacentHTML('beforeend',`<article>
+ <header><h2>${route.city}</h2><small>${(route.lengthM/1000).toFixed(3)} km</small></header>
+ <svg viewBox="0 0 360 230" role="img" aria-label="${route.city} map comparison">
+ <path class="source" d="${path(raw,fit(raw))}Z"/><path class="game" d="${path(road,project)}Z"/>
+ <path class="pits" d="${path(route.pit.map(plan),project)}"/><circle cx="${x}" cy="${y}" r="4.2" fill="#c4fb68" stroke="#152739"/></svg>
+ <header><small>${route.country}</small><a href="/?event=${route.id}-gt">Drive ↗</a></header></article>`);
+}
+</script></html>

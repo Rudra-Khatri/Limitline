@@ -1,0 +1,138 @@
+{
+  "gt-r": {
+    "powerKw": 398,
+    "torqueNm": 674,
+    "maxKmh": 285,
+    "mph60": 2.66,
+    "kmh100": 2.78,
+    "kmh200": 8.54
+  },
+  "mercedes-amg-gt3": {
+    "powerKw": 402,
+    "torqueNm": 671,
+    "maxKmh": 284,
+    "mph60": 2.8,
+    "kmh100": 2.91,
+    "kmh200": 8.75
+  },
+  "bmw-m4-gt3-evo": {
+    "powerKw": 411,
+    "torqueNm": 669,
+    "maxKmh": 287,
+    "mph60": 2.69,
+    "kmh100": 2.8,
+    "kmh200": 8.5
+  },
+  "lamborghini-huracan-gt3": {
+    "powerKw": 400,
+    "torqueNm": 556,
+    "maxKmh": 280,
+    "mph60": 2.98,
+    "kmh100": 3.14,
+    "kmh200": 8.86
+  },
+  "mclaren-720s-gt3": {
+    "powerKw": 401,
+    "torqueNm": 625,
+    "maxKmh": 283,
+    "mph60": 2.77,
+    "kmh100": 2.87,
+    "kmh200": 8.6
+  },
+  "porsche-992-gt3-r": {
+    "powerKw": 394,
+    "torqueNm": 520,
+    "maxKmh": 279,
+    "mph60": 2.86,
+    "kmh100": 2.97,
+    "kmh200": 8.63
+  },
+  "porsche-911-gt3-rs": {
+    "powerKw": 386,
+    "torqueNm": 513,
+    "maxKmh": 286,
+    "mph60": 3.61,
+    "kmh100": 3.74,
+    "kmh200": 10.35
+  },
+  "bmw-z4-gt3": {
+    "powerKw": 391,
+    "torqueNm": 576,
+    "maxKmh": 279,
+    "mph60": 2.95,
+    "kmh100": 3.12,
+    "kmh200": 8.92
+  },
+  "lexus-rc-f-gt3": {
+    "powerKw": 399,
+    "torqueNm": 665,
+    "maxKmh": 285,
+    "mph60": 2.99,
+    "kmh100": 3.1,
+    "kmh200": 8.91
+  },
+  "audi-r8-lms-evo": {
+    "powerKw": 398,
+    "torqueNm": 565,
+    "maxKmh": 282,
+    "mph60": 2.92,
+    "kmh100": 3.03,
+    "kmh200": 8.72
+  },
+  "bentley-continental-gt3": {
+    "powerKw": 408,
+    "torqueNm": 684,
+    "maxKmh": 286,
+    "mph60": 2.8,
+    "kmh100": 2.91,
+    "kmh200": 8.63
+  },
+  "corvette-c8r-gt3": {
+    "powerKw": 398,
+    "torqueNm": 602,
+    "maxKmh": 283,
+    "mph60": 2.98,
+    "kmh100": 3.09,
+    "kmh200": 8.98
+  },
+  "ferrari-296-gt3": {
+    "powerKw": 409,
+    "torqueNm": 634,
+    "maxKmh": 285,
+    "mph60": 2.83,
+    "kmh100": 2.94,
+    "kmh200": 8.66
+  },
+  "ferrari-488-gt3": {
+    "powerKw": 402,
+    "torqueNm": 651,
+    "maxKmh": 282,
+    "mph60": 2.76,
+    "kmh100": 2.87,
+    "kmh200": 8.7
+  },
+  "ferrari-812-superfast": {
+    "powerKw": 423,
+    "torqueNm": 570,
+    "maxKmh": 290,
+    "mph60": 3.17,
+    "kmh100": 3.28,
+    "kmh200": 9.12
+  },
+  "ford-mustang-gt3": {
+    "powerKw": 407,
+    "torqueNm": 608,
+    "maxKmh": 287,
+    "mph60": 2.93,
+    "kmh100": 3.04,
+    "kmh200": 8.8
+  },
+  "subaru-brz-gt300": {
+    "powerKw": 378,
+    "torqueNm": 681,
+    "maxKmh": 272,
+    "mph60": 2.72,
+    "kmh100": 2.88,
+    "kmh200": 8.73
+  }
+}

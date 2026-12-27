@@ -1,0 +1,55 @@
+{
+  "engine_idle.ogg": {
+    "sourceUrl": "https://opengameart.org/sites/default/files/loop_0.wav",
+    "license": "CC0-1.0",
+    "licensePage": "https://opengameart.org/content/racing-car-engine-sound-loops",
+    "processing": "Retuned and mixed with original V8 synthesis",
+    "sizeBytes": 42516
+  },
+  "engine_low.ogg": {
+    "sourceUrl": "https://opengameart.org/sites/default/files/loop_2_0.wav",
+    "license": "CC0-1.0",
+    "licensePage": "https://opengameart.org/content/racing-car-engine-sound-loops",
+    "processing": "Retuned and mixed with original V8 synthesis",
+    "sizeBytes": 40810
+  },
+  "engine_mid.ogg": {
+    "sourceUrl": "https://opengameart.org/sites/default/files/loop_3_0.wav",
+    "license": "CC0-1.0",
+    "licensePage": "https://opengameart.org/content/racing-car-engine-sound-loops",
+    "processing": "Retuned and mixed with original V8 synthesis",
+    "sizeBytes": 40087
+  },
+  "engine_high.ogg": {
+    "sourceUrl": "https://opengameart.org/sites/default/files/loop_5_0.wav",
+    "license": "CC0-1.0",
+    "licensePage": "https://opengameart.org/content/racing-car-engine-sound-loops",
+    "processing": "Retuned and mixed with original V8 synthesis",
+    "sizeBytes": 42483
+  },
+  "engine_off.ogg": {
+    "sourceUrl": null,
+    "license": "procedural-dsp-original",
+    "sizeBytes": 39971
+  },
+  "trans_whine.ogg": {
+    "sourceUrl": null,
+    "license": "procedural-dsp-original",
+    "sizeBytes": 32667
+  },
+  "tyre_scrub.ogg": {
+    "sourceUrl": null,
+    "license": "procedural-dsp-original",
+    "sizeBytes": 42090
+  },
+  "kerb_rumble.ogg": {
+    "sourceUrl": null,
+    "license": "procedural-dsp-original",
+    "sizeBytes": 68633
+  },
+  "shift_clunk.ogg": {
+    "sourceUrl": null,
+    "license": "procedural-dsp-original",
+    "sizeBytes": 18044
+  }
+}

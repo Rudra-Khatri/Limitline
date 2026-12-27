@@ -1,0 +1,361 @@
+/* Shared MFD widget (Radar / Tyres / Splits / Fuel) + Drag-and-Drop HUD Layout Editor */
+
+.mfd-stage {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1;
+}
+
+.mfd-pane {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  align-content: center;
+}
+
+.mfd-pane[hidden] { display: none; }
+
+.hud-radar-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  filter: drop-shadow(0 2px 8px rgba(0, 0, 0, 0.55));
+}
+
+.mfd-nav {
+  display: grid;
+  grid-template-columns: 1.9em minmax(0, 1fr) 1.9em;
+  align-items: center;
+  width: 92%;
+  border-radius: 3px;
+  background: rgba(10, 15, 24, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  backdrop-filter: blur(8px);
+}
+
+.mfd-nav button {
+  display: grid;
+  place-items: center;
+  height: 1.9em;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #f4f8ff;
+  font: 700 0.78em/1 var(--font-sans);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+.mfd-nav button:hover { background: rgba(255, 255, 255, 0.12); }
+.mfd-arrow svg { width: 1.15em; height: 1.15em; }
+
+/* MFD sub-panes (Tyres, Splits, Fuel) */
+:is(.mfd-tyre-grid, .mfd-splits-box, .mfd-pace-box) {
+  width: 100%;
+  height: 100%;
+  padding: 0.55em;
+  border-radius: 8px;
+  background: rgba(10, 15, 24, 0.84);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  backdrop-filter: blur(10px);
+}
+
+.mfd-tyre-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.35em;
+}
+
+.mfd-tyre-cell {
+  display: grid;
+  align-content: space-between;
+  padding: 0.32em;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+.mfd-tyre-head, .mfd-tyre-sub {
+  display: flex;
+  justify-content: space-between;
+  font: 700 0.6em/1 var(--font-mono);
+  color: rgba(226, 236, 248, 0.82);
+}
+.mfd-tyre-temp {
+  font: 800 1.05em/1.1 var(--font-mono);
+  text-align: center;
+  color: #f4f8ff;
+}
+.mfd-tyre-cell[data-state="cold"] .mfd-tyre-temp { color: #7ed4ff; }
+.mfd-tyre-cell[data-state="ready"] .mfd-tyre-temp { color: #7ef2c8; }
+.mfd-tyre-cell[data-state="warm"] .mfd-tyre-temp { color: #ffba52; }
+.mfd-tyre-cell[data-state="hot"] .mfd-tyre-temp,
+.mfd-tyre-cell[data-low="true"] .mfd-tyre-head b { color: #ff5864; }
+
+.mfd-tyre-bar {
+  height: 3px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.18);
+  overflow: hidden;
+}
+.mfd-tyre-bar i {
+  display: block;
+  height: 100%;
+  background: #f4f8ff;
+}
+.mfd-tyre-cell[data-low="true"] .mfd-tyre-bar i { background: #ff5864; }
+
+.mfd-splits-box, .mfd-pace-box {
+  display: grid;
+  align-content: space-evenly;
+  gap: 0.3em;
+}
+.mfd-stat-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  font: 700 0.72em/1 var(--font-mono);
+}
+.mfd-stat-row span { color: rgba(215, 228, 245, 0.75); }
+.mfd-stat-row strong[data-trend="gain"] { color: #7ef2c8; }
+.mfd-stat-row strong[data-trend="loss"] { color: #ff8288; }
+
+.mfd-sector-list {
+  display: grid;
+  gap: 0.22em;
+  font: 650 0.68em/1 var(--font-mono);
+  padding-top: 0.28em;
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
+}
+.mfd-sector-list span[data-split="gain"] { color: #7ef2c8; }
+.mfd-sector-list span[data-split="loss"] { color: #ffba52; }
+.mfd-sector-list span[data-split="equal"] { color: #d5b2ff; }
+
+.mfd-recent-laps {
+  display: grid;
+  gap: 0.18em;
+  padding-top: 0.22em;
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
+}
+.mfd-lap-row {
+  display: flex;
+  justify-content: space-between;
+  font: 650 0.66em/1 var(--font-mono);
+  color: rgba(235, 242, 252, 0.85);
+}
+.mfd-lap-row.is-best { color: #d5b2ff; }
+.mfd-lap-row.is-invalid { color: #ff8a90; text-decoration: line-through; }
+
+/* === Custom HUD Placement Overrides === */
+.hud-root .hud-layout-hidden,
+.touch-driving .hud-layout-hidden {
+  display: none !important;
+}
+.hud-layout-editing .hud-layout-hidden-preview {
+  display: revert !important;
+  opacity: 0.28 !important;
+}
+
+.hud-item-placed {
+  z-index: 11;
+}
+
+.touch-driving .hud-item-placed {
+  z-index: 13;
+}
+
+/* === Drag-and-Drop HUD Layout Editor Overlay === */
+.hud-layout-editing .pause-screen {
+  display: none !important;
+}
+
+.hud-editor-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  pointer-events: none;
+  outline: none;
+  background: rgba(6, 10, 16, 0.22);
+}
+
+.hud-editor-handles {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+}
+
+.hud-drag-handle {
+  position: fixed;
+  border: 1.5px dashed rgba(200, 251, 104, 0.72);
+  border-radius: 4px;
+  background: rgba(200, 251, 104, 0.06);
+  cursor: grab;
+  touch-action: none;
+  pointer-events: auto;
+  transition: border-color 0.12s ease, background-color 0.12s ease;
+}
+.hud-drag-handle:hover,
+.hud-drag-handle:focus-visible {
+  border-style: solid;
+  border-color: #c8fb68;
+  background: rgba(200, 251, 104, 0.12);
+  outline: none;
+}
+.hud-drag-handle.is-selected {
+  border-style: solid;
+  border-width: 2px;
+  border-color: #c8fb68;
+  background: rgba(200, 251, 104, 0.14);
+}
+.hud-drag-handle.is-dragging {
+  cursor: grabbing;
+  border-color: #ffffff;
+  background: rgba(200, 251, 104, 0.22);
+}
+.hud-drag-handle.is-hidden {
+  border-color: rgba(255, 130, 138, 0.72);
+  background: rgba(255, 70, 86, 0.10);
+}
+
+.hud-drag-tag {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  max-width: calc(100% - 4px);
+  padding: 2px 5px;
+  border-radius: 2px;
+  background: rgba(9, 14, 22, 0.86);
+  color: #f4f8ff;
+  font: 700 9px/1.1 var(--font-sans);
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+.hud-drag-handle.is-selected .hud-drag-tag {
+  background: #c8fb68;
+  color: #101b0a;
+}
+
+.hud-guide-x, .hud-guide-y {
+  position: fixed;
+  pointer-events: none;
+  background: rgba(200, 251, 104, 0.75);
+}
+.hud-guide-x { top: 0; bottom: 0; width: 1px; }
+.hud-guide-y { left: 0; right: 0; height: 1px; }
+
+/* Floating compact toolbar */
+.hud-editor-toolbar {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(820px, calc(100vw - 16px));
+  display: grid;
+  gap: 7px;
+  padding: 9px 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-top: 2px solid #c8fb68;
+  background: rgba(11, 17, 24, 0.94);
+  backdrop-filter: blur(12px);
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.52);
+  color: #f4f8ff;
+  z-index: 60;
+}
+.hud-editor-toolbar[data-toolbar-pos="top"] {
+  top: max(10px, env(safe-area-inset-top));
+}
+.hud-editor-toolbar[data-toolbar-pos="bottom"] {
+  bottom: max(10px, env(safe-area-inset-bottom));
+}
+
+.hud-ed-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.hud-ed-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #c8fb68;
+  font: 800 12px/1 var(--font-sans);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.hud-ed-badge svg { width: 16px; height: 16px; }
+
+.hud-ed-selected {
+  font: 600 12px/1.2 var(--font-sans);
+  color: rgba(235, 243, 252, 0.88);
+  margin-right: auto;
+  padding-left: 6px;
+}
+
+.hud-ed-actions, .hud-ed-styles, .hud-ed-commit {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.hud-ed-btn, .hud-ed-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 30px;
+  padding: 0 9px;
+  border-radius: 4px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.06);
+  color: #f4f8ff;
+  font: 700 11px/1 var(--font-sans);
+  cursor: pointer;
+}
+.hud-ed-btn svg { width: 14px; height: 14px; }
+.hud-ed-btn:hover, .hud-ed-chip:hover {
+  border-color: rgba(255, 255, 255, 0.55);
+  background: rgba(255, 255, 255, 0.12);
+}
+.hud-ed-btn[aria-pressed="true"], .hud-ed-chip[aria-pressed="true"] {
+  border-color: #c8fb68;
+  background: rgba(200, 251, 104, 0.18);
+  color: #c8fb68;
+}
+.hud-ed-save {
+  background: #c8fb68;
+  border-color: #c8fb68;
+  color: #101b0a;
+}
+.hud-ed-save:hover {
+  background: #dcff9b;
+}
+
+.hud-ed-scale {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font: 700 11px/1 var(--font-sans);
+  color: rgba(226, 236, 248, 0.86);
+}
+.hud-ed-scale input[type="range"] {
+  width: 92px;
+  margin: 0;
+}
+.hud-ed-scale output {
+  min-width: 34px;
+  font-family: var(--font-mono);
+  text-align: right;
+  color: #c8fb68;
+}
+
+@media (max-width: 640px) {
+  .hud-editor-toolbar { padding: 7px 9px; gap: 5px; }
+  .hud-ed-btn span { display: none; }
+  .hud-ed-scale input[type="range"] { width: 68px; }
+  .hud-ed-btn, .hud-ed-chip { min-height: 34px; padding: 0 7px; font-size: 10px; }
+}

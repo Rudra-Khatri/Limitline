@@ -1,0 +1,207 @@
+{
+  "circuits": [
+    "red-bull-ring",
+    "albert-park",
+    "buddh",
+    "district-04",
+    "district-05",
+    "district-06",
+    "district-07",
+    "district-08",
+    "district-09",
+    "district-10",
+    "district-11",
+    "district-12",
+    "district-13",
+    "district-14",
+    "district-15",
+    "district-16",
+    "district-17",
+    "district-18",
+    "district-19",
+    "district-20",
+    "district-21",
+    "district-22",
+    "district-23",
+    "district-24",
+    "district-25",
+    "district-26",
+    "district-27",
+    "district-28",
+    "district-29",
+    "district-30"
+  ],
+  "timing": {
+    "red-bull-ring": {
+      "lengthM": 4318,
+      "s1": 1059,
+      "s2": 2813
+    },
+    "albert-park": {
+      "lengthM": 5278,
+      "s1": 1739,
+      "s2": 3161
+    },
+    "buddh": {
+      "lengthM": 5125,
+      "s1": 1680,
+      "s2": 3485
+    },
+    "district-04": {
+      "lengthM": 3337,
+      "s1": 1139,
+      "s2": 2126
+    },
+    "district-05": {
+      "lengthM": 5807,
+      "s1": 1801,
+      "s2": 3709
+    },
+    "district-06": {
+      "lengthM": 5513,
+      "s1": 1828,
+      "s2": 3653
+    },
+    "district-07": {
+      "lengthM": 5891,
+      "s1": 1964,
+      "s2": 3879
+    },
+    "district-08": {
+      "lengthM": 5412,
+      "s1": 1822,
+      "s2": 3574
+    },
+    "district-09": {
+      "lengthM": 7004,
+      "s1": 2244,
+      "s2": 4509
+    },
+    "district-10": {
+      "lengthM": 5793,
+      "s1": 1795,
+      "s2": 3791
+    },
+    "district-11": {
+      "lengthM": 4909,
+      "s1": 1643,
+      "s2": 3298
+    },
+    "district-12": {
+      "lengthM": 4940,
+      "s1": 1636,
+      "s2": 3458
+    },
+    "district-13": {
+      "lengthM": 5281,
+      "s1": 1444,
+      "s2": 3481
+    },
+    "district-14": {
+      "lengthM": 6174,
+      "s1": 1887,
+      "s2": 3958
+    },
+    "district-15": {
+      "lengthM": 5419,
+      "s1": 1893,
+      "s2": 3459
+    },
+    "district-16": {
+      "lengthM": 5451,
+      "s1": 1721,
+      "s2": 3288
+    },
+    "district-17": {
+      "lengthM": 6003,
+      "s1": 1970,
+      "s2": 3933
+    },
+    "district-18": {
+      "lengthM": 6201,
+      "s1": 2113,
+      "s2": 3611
+    },
+    "district-19": {
+      "lengthM": 5412,
+      "s1": 1736,
+      "s2": 3403
+    },
+    "district-20": {
+      "lengthM": 4361,
+      "s1": 1410,
+      "s2": 2853
+    },
+    "district-21": {
+      "lengthM": 4304,
+      "s1": 1244,
+      "s2": 2803
+    },
+    "district-22": {
+      "lengthM": 4309,
+      "s1": 1348,
+      "s2": 2851
+    },
+    "district-23": {
+      "lengthM": 4259,
+      "s1": 1461,
+      "s2": 2763
+    },
+    "district-24": {
+      "lengthM": 4381,
+      "s1": 1414,
+      "s2": 2825
+    },
+    "district-25": {
+      "lengthM": 4657,
+      "s1": 1534,
+      "s2": 3330
+    },
+    "district-26": {
+      "lengthM": 4653,
+      "s1": 1416,
+      "s2": 2976
+    },
+    "district-27": {
+      "lengthM": 5338,
+      "s1": 1841,
+      "s2": 3327
+    },
+    "district-28": {
+      "lengthM": 5543,
+      "s1": 1797,
+      "s2": 3665
+    },
+    "district-29": {
+      "lengthM": 4574,
+      "s1": 947,
+      "s2": 2954
+    },
+    "district-30": {
+      "lengthM": 5148,
+      "s1": 1634,
+      "s2": 3373
+    }
+  },
+  "cars": {
+    "gt": [
+      "gt-r",
+      "mercedes-amg-gt3",
+      "bmw-m4-gt3-evo",
+      "lamborghini-huracan-gt3",
+      "mclaren-720s-gt3",
+      "porsche-992-gt3-r",
+      "porsche-911-gt3-rs",
+      "bmw-z4-gt3",
+      "lexus-rc-f-gt3",
+      "audi-r8-lms-evo",
+      "bentley-continental-gt3",
+      "corvette-c8r-gt3",
+      "ferrari-296-gt3",
+      "ferrari-488-gt3",
+      "ferrari-812-superfast",
+      "ford-mustang-gt3",
+      "subaru-brz-gt300"
+    ]
+  }
+}

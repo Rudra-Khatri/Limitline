@@ -1,0 +1,33 @@
+export const kitV3 = {
+  ImpactBlocks_4m: { name: 'Impact Blocks 4m', width: 3.981, height: 1.149, depth: 0.9845, category: 'Circuit kit', color: '#64c7bb', file: 'circuit/v3/ImpactBlocks_4m.glb' },
+  TyreWall_4m: { name: 'Tyre Wall 4m', width: 4.0, height: 1.2275, depth: 0.726, category: 'Circuit kit', color: '#64c7bb', file: 'circuit/v3/TyreWall_4m.glb' },
+  Brake_100: { name: 'Brake 100', width: 1.468, height: 1.0105, depth: 0.46, category: 'Circuit kit', color: '#64c7bb', file: 'circuit/v3/Brake_100.glb' },
+  Brake_150: { name: 'Brake 150', width: 1.468, height: 1.0105, depth: 0.46, category: 'Circuit kit', color: '#64c7bb', file: 'circuit/v3/Brake_150.glb' },
+  Brake_200: { name: 'Brake 200', width: 1.468, height: 1.0105, depth: 0.46, category: 'Circuit kit', color: '#64c7bb', file: 'circuit/v3/Brake_200.glb' },
+  Brake_50: { name: 'Brake 50', width: 1.468, height: 1.0105, depth: 0.46, category: 'Circuit kit', color: '#64c7bb', file: 'circuit/v3/Brake_50.glb' },
+  MarshalPost: { name: 'Marshal Post', width: 4.325, height: 4.74, depth: 2.51, category: 'Circuit kit', color: '#64c7bb', file: 'circuit/v3/MarshalPost.glb' },
+  Sector_1: { name: 'Sector 1', width: 1.468, height: 1.0105, depth: 0.46, category: 'Circuit kit', color: '#64c7bb', file: 'circuit/v3/Sector_1.glb' },
+  Sector_2: { name: 'Sector 2', width: 1.468, height: 1.0105, depth: 0.46, category: 'Circuit kit', color: '#64c7bb', file: 'circuit/v3/Sector_2.glb' },
+  Sector_3: { name: 'Sector 3', width: 1.468, height: 1.0105, depth: 0.46, category: 'Circuit kit', color: '#64c7bb', file: 'circuit/v3/Sector_3.glb' },
+  CameraTower: { name: 'Camera Tower', width: 3.28, height: 9.0605, depth: 3.659, category: 'Circuit kit', color: '#64c7bb', file: 'circuit/v3/CameraTower.glb' },
+  TimingPylon: { name: 'Timing Pylon', width: 3.1, height: 14.104, depth: 2.1, category: 'Circuit kit', color: '#64c7bb', file: 'circuit/v3/TimingPylon.glb' },
+  VideoWall: { name: 'Video Wall', width: 11.023, height: 9.0185, depth: 3.385, category: 'Circuit kit', color: '#64c7bb', file: 'circuit/v3/VideoWall.glb' },
+  Fire: { name: 'Fire', width: 7.1045, height: 3.375, depth: 3.012, category: 'Circuit kit', color: '#64c7bb', file: 'circuit/v3/Fire.glb' },
+  Medical: { name: 'Medical', width: 7.1045, height: 3.3615, depth: 3.012, category: 'Circuit kit', color: '#64c7bb', file: 'circuit/v3/Medical.glb' },
+  Recovery: { name: 'Recovery', width: 8.0643, height: 5.8709, depth: 3.012, category: 'Circuit kit', color: '#64c7bb', file: 'circuit/v3/Recovery.glb' },
+  PitWallConsole: { name: 'Pit Wall Console', width: 6.0, height: 2.937, depth: 2.207, category: 'Circuit kit', color: '#64c7bb', file: 'circuit/v3/PitWallConsole.glb' },
+  RaceControl: { name: 'Race Control', width: 10.3, height: 17.59, depth: 10.552, category: 'Circuit kit', color: '#64c7bb', file: 'circuit/v3/RaceControl.glb' },
+  Container: { name: 'Container', width: 6.283, height: 2.64, depth: 2.526, category: 'Circuit kit', color: '#64c7bb', file: 'circuit/v3/Container.glb' },
+  Floodlights: { name: 'Floodlights', width: 4.41, height: 15.16, depth: 1.22, category: 'Circuit kit', color: '#64c7bb', file: 'circuit/v3/Floodlights.glb' },
+  Generator: { name: 'Generator', width: 3.46, height: 2.24, depth: 1.68, category: 'Circuit kit', color: '#64c7bb', file: 'circuit/v3/Generator.glb' },
+  PaddockTent: { name: 'Paddock Tent', width: 5.326, height: 4.9589, depth: 5.326, category: 'Circuit kit', color: '#64c7bb', file: 'circuit/v3/PaddockTent.glb' },
+  StreetLamp: { name: 'Street Lamp', width: 0.95, height: 9.477, depth: 3.145, category: 'Circuit kit', color: '#64c7bb', file: 'circuit/v3/StreetLamp.glb' },
+  BuddhGateway: { name: 'Buddh Gateway', width: 24.0131, height: 8.7619, depth: 4.5555, category: 'Circuit kit', color: '#64c7bb', file: 'circuit/v3/BuddhGateway.glb' },
+  MelbourneLakeside: { name: 'Melbourne Lakeside', width: 20.063, height: 5.88, depth: 8.24, category: 'Circuit kit', color: '#64c7bb', file: 'circuit/v3/MelbourneLakeside.glb' },
+  SpielbergSculpture: { name: 'Spielberg Sculpture', width: 13.0, height: 11.4959, depth: 6.1, category: 'Circuit kit', color: '#64c7bb', file: 'circuit/v3/SpielbergSculpture.glb' },
+};
+export const landmarks: Record<string,string> = {
+  buddh:'BuddhGateway', 'red-bull-ring':'SpielbergSculpture', 'albert-park':'MelbourneLakeside',
+};
+export const venueKit = ['Brake_50','Brake_100','Brake_150','Brake_200','Sector_1','Sector_2','Sector_3','MarshalPost','CameraTower','TimingPylon','VideoWall','RaceControl',
+  'Fire','Medical','Recovery','Floodlights','StreetLamp','Container','Generator','PaddockTent'];

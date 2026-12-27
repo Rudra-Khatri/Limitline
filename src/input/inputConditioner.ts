@@ -1,0 +1,124 @@
+import { clamp, smoothstep } from '../core/math';
+import type { ControlSettings, VehicleTelemetry } from '../core/types';
+import { DigitalDrive } from './gtSteering';
+
+export type AnalogTouch = 'steer' | 'throttle' | 'brake';
+type Source = 'idle' | 'keyboard' | 'touch' | 'tilt' | 'mouse' | 'gamepad';
+
+export function touchAxis(axis: AnalogTouch, fraction: number) {
+  return axis === 'steer' ? clamp(2 * fraction - 1, -1, 1) : clamp(1 - fraction, 0, 1);
+}
+
+export function stickCurve(raw: number, deadZone = .06, exponent = 1.6) {
+  if (!Number.isFinite(raw) || Math.abs(raw) <= deadZone) return 0;
+  return Math.sign(raw) * clamp((Math.abs(raw) - deadZone) / (1 - deadZone), 0, 1) ** exponent;
+}
+
+export function keyboardLock(request: number, direction: number, speed: number, car?: VehicleTelemetry) {
+  // The mechanical rack already limits wheel travel. Only taper sustained
+  // digital lock, leaving the initial response of a short tap intact.
+  const limit = 1 - .13 * smoothstep(45, 80, speed);
+  let bias = 0;
+  if (car && direction * request > 0 && speed > 3) {
+    const [fl, fr, rl, rr] = car.wheels;
+    const rear = (rl.slipAngleRad + rr.slipAngleRad) * .5;
+    const front = (fl.slipAngleRad + fr.slipAngleRad) * .5;
+    if (rl.grounded && rr.grounded && rear * direction < 0) {
+      const excess = Math.abs(rear) - Math.abs(front);
+      bias = .085 * smoothstep(.035, .18, excess) * smoothstep(0, .22, Math.abs(request));
+    }
+  }
+  return clamp(request + direction * bias, -limit, limit);
+}
+
+export class InputConditioner {
+  readonly digital = new DigitalDrive();
+  source: Source = 'idle';
+  readonly touch = { steer: 0, throttle: 0, brake: 0 };
+  private prevStick = 0;
+  private prevGas = 0;
+  private prevBrake = 0;
+  private lastPulse = -Infinity;
+  private impact = 0;
+  private landingUntil = -Infinity;
+  private actuator?: GamepadHapticActuator;
+
+  use(source: Source) {
+    if (source === this.source) return;
+    if (this.source === 'gamepad') this.stopRumble();
+    this.source = source;
+    this.digital.reset();
+  }
+
+  setTouch(axis: AnalogTouch, value: number) {
+    this.use('touch');
+    this.touch[axis] = clamp(value, axis === 'steer' ? -1 : 0, 1);
+  }
+
+  samplePad(steer: number, gas: number, brake: number, pressed: boolean) {
+    // A release or a stationary controller must not reclaim the controls.
+    // Compare against the last significant sample so slow, precise movements accumulate.
+    const moved = steer !== 0 && (this.prevStick === 0 || Math.abs(steer - this.prevStick) > .004);
+    const accelerated = gas > 0 && (!this.prevGas || Math.abs(gas - this.prevGas) > .004);
+    const braked = brake > 0 && (!this.prevBrake || Math.abs(brake - this.prevBrake) > .004);
+    if (pressed || moved || accelerated || braked) this.use('gamepad');
+    if (moved || !steer) this.prevStick = steer;
+    if (accelerated || !gas) this.prevGas = gas;
+    if (braked || !brake) this.prevBrake = brake;
+  }
+
+  step(direction: number, gas: number, brake: number, dt: number, speed: number,
+    settings: ControlSettings, progressive: boolean, car?: VehicleTelemetry) {
+    const request = this.digital.step(direction, gas, brake, settings.inputSmoothing, dt,
+      progressive ? speed : undefined, settings.steerSensitivity);
+    return progressive ? keyboardLock(request, direction, speed, car) : request;
+  }
+
+  feedback(car: VehicleTelemetry, pad: Gamepad | null, settings: ControlSettings, now: number) {
+    if (!settings.vibration || !pad || this.source !== 'gamepad') return;
+    let load = 0, slip = 0, kerb = 0;
+    for (let i = 0; i < 4; i++) {
+      const w = car.wheels[i];
+      if (!w.grounded) continue;
+      load += w.normalLoadN;
+      slip = Math.max(slip, smoothstep(1100, 30000, w.slipPowerW ?? 0));
+      kerb = Math.max(kerb, (w.kerbImpulse ?? 0) * Math.min(1, w.normalLoadN / 3200));
+    }
+    this.impact = Math.max(this.impact, kerb);
+    // Suspension load peaks a few ticks after initial contact.
+    if (load === 0) this.landingUntil = now + 110;
+    else if (now < this.landingUntil) {
+      this.impact = Math.max(this.impact, smoothstep(1.35, 3, load / (car.totalMassKg * 9.81)));
+    }
+    const abs = (car.absRelease ?? 0) * (.55 + .45 * Math.sin(now * .077));
+    const weak = clamp(Math.max(slip * .7, abs) * settings.ffbStrength, 0, 1);
+    const strong = clamp(this.impact * settings.ffbStrength, 0, 1);
+    if (now - this.lastPulse < 32 || Math.max(weak, strong) < .025) return;
+    this.lastPulse = now;
+    this.impact = 0;
+    try {
+      const actuator = pad.vibrationActuator;
+      if (typeof actuator?.playEffect !== 'function') return;
+      this.actuator = actuator;
+      void actuator.playEffect('dual-rumble', { duration: 43, weakMagnitude: weak, strongMagnitude: strong })?.catch(ignore);
+    } catch { /* Some browsers expose an inactive actuator. */ }
+  }
+
+  stopRumble() {
+    try { void this.actuator?.reset?.()?.catch(ignore); } catch { /* Disconnected. */ }
+    this.actuator = undefined;
+    this.landingUntil = -Infinity;
+    this.impact = 0;
+    this.lastPulse = -Infinity;
+  }
+
+  reset() {
+    this.stopRumble();
+    this.source = 'idle';
+    this.digital.reset();
+    this.prevStick = this.prevGas = this.prevBrake = 0;
+    this.touch.steer = this.touch.throttle = this.touch.brake = 0;
+  }
+}
+
+function ignore() {}

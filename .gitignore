@@ -1,0 +1,43 @@
+# Dependencies & build output
+node_modules/
+dist/
+dist-ssr/
+coverage/
+*.tsbuildinfo
+
+# Environment & local secrets
+.env
+.env.*
+!.env.example
+*.local
+*.pem
+*.key
+
+# Python bytecode & caches (e.g. scripts/modal_app.py)
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Logs & OS / editor junk
+*.log
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json
+.idea/
+
+# Local agent / cloud tooling directories
+.agents/
+.aws/
+.codex/
+
+# Standalone release bundles, trace archives & unreferenced scratch audio
+Limitline-Win11.zip
+docs/GT-Steering-Traces.zip
+GT-engine-comparison.mp3
+
+# Compressed pre-generated files (Modal gzip-packs dist/ during deploy)
+*.gz
