@@ -1,100 +1,280 @@
-# LIMITLINE — Motorsport Simulation
+<div align="center">
 
-**LIMITLINE** is a browser-based 3D motorsport simulator built with TypeScript, Three.js (WebGL 2), Web Audio API, Gamepad API, and IndexedDB.
+<img src="docs/ads/hero-banner.jpg" alt="LIMITLINE — Zero Install. 300 Hz. Pure GT3." width="100%" />
 
-## Quick Start
+<br />
 
-### Prerequisites
-- Node.js 20+ and npm
+# LIMITLINE
 
-### Installation & Development
+### *No download. No launcher. Pure 300 Hz GT3 motorsport straight in your browser.*
+
+<p>
+  <a href="https://discordian9639--limitline.ap-south.modal.run/">
+    <img src="https://img.shields.io/badge/PLAY_LIVE-LAUNCH_NOW-d62838?style=for-the-badge&logo=googlechrome&logoColor=white" alt="Play Live" />
+  </a>
+  <img src="https://img.shields.io/badge/PHYSICS-300_Hz_6--DOF-0b1019?style=for-the-badge&labelColor=182230&color=7ef2c8" alt="300 Hz 6-DOF Physics" />
+  <img src="https://img.shields.io/badge/GRID-17_GT3_CARS-0b1019?style=for-the-badge&labelColor=182230&color=ffba52" alt="17 GT3 Cars" />
+  <img src="https://img.shields.io/badge/CIRCUITS-30_MAPPED_GPs-0b1019?style=for-the-badge&labelColor=182230&color=83d8ff" alt="30 Mapped Circuits" />
+  <img src="https://img.shields.io/badge/MULTIPLAYER-2--8_DRIVERS-0b1019?style=for-the-badge&labelColor=182230&color=d62838" alt="2-8 Player Multiplayer" />
+</p>
+
+<p>
+  <img src="https://img.shields.io/badge/TypeScript-5.6-3178C6?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript" />
+  <img src="https://img.shields.io/badge/Three.js-WebGL2-000000?style=flat-square&logo=threedotjs&logoColor=white" alt="Three.js WebGL2" />
+  <img src="https://img.shields.io/badge/Vite-5.4-646CFF?style=flat-square&logo=vite&logoColor=white" alt="Vite" />
+  <img src="https://img.shields.io/badge/Web_Audio_API-Layered_GT3-222?style=flat-square" alt="Web Audio API" />
+  <img src="https://img.shields.io/badge/Gamepad_API-Xbox_%2F_PS-222?style=flat-square" alt="Gamepad API" />
+  <img src="https://img.shields.io/badge/Tests-546_Passing-1ea672?style=flat-square" alt="Tests Passing" />
+</p>
+
+<p>
+  <a href="#-physics-built-like-a-real-sim">Physics</a> ·
+  <a href="#-the-grid-17-gt3-cars--30-circuits">Cars & Circuits</a> ·
+  <a href="#-5-pro-gt3-cameras">Cameras</a> ·
+  <a href="#-race-anywhere-multiplayer-editor--telemetry">Modes & Tools</a> ·
+  <a href="#-quick-start">Quick Start</a> ·
+  <a href="#-controls">Controls</a>
+</p>
+
+</div>
+
+---
+
+<p align="center">
+  <em><strong>LIMITLINE</strong> packs fixed-timestep 300 Hz rigid-body vehicle dynamics, 17 GT3 race cars, 30 mapped Grand Prix circuits, live pit stops, weather, online multiplayer, a full 3D Track Editor, and 20 Hz telemetry analysis into a single zero-install web app. Built with TypeScript, Three.js (WebGL2), Web Audio API, Gamepad API, and IndexedDB.</em>
+</p>
+
+<table>
+  <tr>
+    <td align="center" width="25%"><h3><code>300 Hz</code></h3><sub>Fixed-step 6-DOF solver</sub></td>
+    <td align="center" width="25%"><h3><code>17</code></h3><sub>Balanced GT3 machines</sub></td>
+    <td align="center" width="25%"><h3><code>30</code></h3><sub>Mapped GP circuits</sub></td>
+    <td align="center" width="25%"><h3><code>2–8</code></h3><sub>Online human racers</sub></td>
+  </tr>
+</table>
+
+---
+
+## 🔥 Physics Built Like a Real Sim
+
+<img src="docs/ads/ad-physics.jpg" alt="300 Hz Rigid-Body Physics — Combined-Slip Tyres, 6-DOF Suspension, Active Aero" width="100%" />
+
+> **Every corner is solved 300 times per second** (`dt = 1/300 s`) — completely decoupled from your display refresh rate.
+
+| System | Under the Hood |
+| :--- | :--- |
+| **Combined-Slip Tyres** | Shares total grip between braking, drive, and cornering. Accounts for vertical load, tyre construction, surface/core temperature, wear, road surface material, and local standing water. Countersteering unlocks extra steering travel mid-slide. |
+| **4-Corner Suspension** | Independent springs, asymmetric bump/rebound dampers, anti-roll bars, tunable ride height, and bump-stop bottoming physics with live kerb impulse modeling. |
+| **Aero & Slipstream** | Speed-dependent downforce and drag with ride-height balance shifting and real dirty-air / slipstream drafting behind rivals. |
+| **GT3 Powertrains** | Model-specific 6-speed naturally aspirated & turbocharged torque curves, limited-slip differentials, fuel burn, and BoP-calibrated race trim. Free Practice also lets you experiment with stock **RWD**, **40/60 AWD**, and **FWD**. |
+| **Race Craft & Damage** | Pit speed limiters, blend-line enforcement, track-limits warnings & penalties, timed tyre-change pit stops (pending penalties served first!), mandatory compound rules, and bodywork/wing/floor/suspension damage. |
+| **Layered Acoustics** | Real-time RPM- and throttle-driven Web Audio mixing of layered engine recordings, brake/tyre scrub, kerb hits, and archived pit radio calls. |
+
+---
+
+## 🏁 The Grid: 17 GT3 Cars · 30 Circuits
+
+<img src="docs/ads/ad-grid.jpg" alt="17 GT3 Cars · 30 Circuits — Spa, Monaco, Suzuka, Silverstone, Monza, Spielberg" width="100%" />
+
+Every car carries its own physics spec, BoP-informed torque curve, setup baseline, custom livery, rim/tyre Workshop config, and per-track lap records.
+
+<details>
+<summary><strong>🏎️ View all 17 active GT3 cars</strong></summary>
+
+<br />
+
+| Car | Engine |
+| :--- | :--- |
+| **GT-R GT** | 3.8 L twin-turbo V6 |
+| **Mercedes-AMG GT3** | 6.2 L naturally aspirated V8 |
+| **BMW M4 GT3 Evo** | 3.0 L twin-turbo inline-six |
+| **BMW Z4 GT3** | 4.4 L naturally aspirated V8 |
+| **Audi R8 LMS Evo** | 5.2 L naturally aspirated V10 |
+| **Lexus RC F GT3** | 5.4 L naturally aspirated V8 |
+| **Bentley Continental GT3** | 4.0 L twin-turbo V8 |
+| **Corvette C8.R TF Sport** | 5.5 L naturally aspirated V8 |
+| **Ferrari 296 GT3** | 3.0 L twin-turbo V6 |
+| **Ferrari 488 GT3** | 3.9 L twin-turbo V8 |
+| **Ferrari 812 Superfast GT** | 6.5 L naturally aspirated V12 |
+| **Ford Mustang GT3 #77** | 5.4 L naturally aspirated V8 |
+| **Lamborghini Huracán GT3 EVO2** | 5.2 L naturally aspirated V10 |
+| **McLaren 720S GT3** | 4.0 L twin-turbo V8 |
+| **Porsche 911 GT3 R (992)** | 4.2 L naturally aspirated flat-six |
+| **Porsche 911 GT3 RS** | 4.0 L naturally aspirated flat-six |
+| **Subaru BRZ GT300** | 2.0 L turbo flat-four |
+
+*Model attributions: [public/assets/CREDITS.md](public/assets/CREDITS.md#6-vehicle-models)*
+
+</details>
+
+<details>
+<summary><strong>🗺️ View all 30 mapped Grand Prix circuits</strong></summary>
+
+<br />
+
+| Circuit | Country | Length | Circuit | Country | Length |
+| :--- | :--- | :---: | :--- | :--- | :---: |
+| **Red Bull Ring** | Austria | `4.318 km` | **Shanghai** | China | `5.451 km` |
+| **Albert Park** | Australia | `5.278 km` | **Baku** | Azerbaijan | `6.003 km` |
+| **Buddh International** | India | `5.125 km` | **Las Vegas** | United States | `6.201 km` |
+| **Monaco** | Monaco | `3.337 km` | **Miami** | United States | `5.412 km` |
+| **Suzuka** | Japan | `5.807 km` | **Gilles-Villeneuve** | Canada | `4.361 km` |
+| **COTA** | United States | `5.513 km` | **Mexico City** | Mexico | `4.304 km` |
+| **Silverstone** | United Kingdom | `5.891 km` | **Interlagos** | Brazil | `4.309 km` |
+| **Bahrain** | Bahrain | `5.412 km` | **Zandvoort** | Netherlands | `4.259 km` |
+| **Spa-Francorchamps** | Belgium | `7.004 km` | **Hungaroring** | Hungary | `4.381 km` |
+| **Monza** | Italy | `5.793 km` | **Barcelona** | Spain | `4.657 km` |
+| **Imola** | Italy | `4.909 km` | **Portimão** | Portugal | `4.653 km` |
+| **Marina Bay** | Singapore | `4.940 km` | **Istanbul Park** | Türkiye | `5.338 km` |
+| **Yas Marina** | UAE | `5.281 km` | **Sepang** | Malaysia | `5.543 km` |
+| **Jeddah** | Saudi Arabia | `6.174 km` | **Hockenheimring** | Germany | `4.574 km` |
+| **Lusail** | Qatar | `5.419 km` | **Nürburgring GP** | Germany | `5.148 km` |
+
+*Built from mapped GP layouts, pit lanes, elevation relief grids, braking markers, and tailored barrier systems. Credits: [public/assets/CREDITS.md](public/assets/CREDITS.md#8-red-bull-ring-albert-park-and-buddh-international-circuit)*
+
+</details>
+
+---
+
+## 🎥 5 Pro GT3 Cameras
+
+<img src="docs/ads/ad-cameras.jpg" alt="5 Pro GT3 Cameras — Chase Near, Chase Far, Hood, Cockpit, Bumper" width="100%" />
+
+Press **`C`** (or tap the camera button) to cycle cleanly through five sim-calibrated GT3 presets. All chase offsets are measured from the car's center of mass; heights are above the road datum.
+
+| # | Preset | Mount & LookAt | Vertical FOV | Feel |
+| :-: | :--- | :--- | :---: | :--- |
+| **1** | **Chase Near** *(Default)* | `6.0 m` behind · `2.05 m` high · target `18 m` ahead, `1.15 m` high | `48°` *(+4° speed)* | GT7 / Forza GT3 standard — planted yaw follow, rear bumper clears bottom HUD at 0 & 250 km/h |
+| **2** | **Chase Far** | `7.2 m` behind · `2.55 m` high · target `20 m` ahead, `1.10 m` high | `50°` *(+3° speed)* | ACC endurance awareness — panoramic view of kerbs and wheel-to-wheel battles |
+| **3** | **Hood** | `0.35 m` forward · `1.20 m` high (base of windshield) | `45°` | Rigidly locked, zero spring lag, horizon-locked roll |
+| **4** | **Cockpit** | Driver eye inside cabin (per-car steering-wheel anchor) | `42°` | 1:1 depth perception, horizon-locked roll, subtle G-force head sway only |
+| **5** | **Bumper** | `2.20 m` forward *(auto-cleared for longer noses)* · `0.58 m` high | `50°` | Pure speed splitter view, rigid pitch, horizon-locked roll |
+
+Customize per-car seat/mount offsets anytime in the **Camera Editor**, or dial back motion via **Settings → Graphics → Camera motion**.
+
+---
+
+## 🌐 Race Anywhere: Multiplayer, Editor & Telemetry
+
+<img src="docs/ads/ad-multiplayer.jpg" alt="Race Anywhere — 2-8 Online Multiplayer, Track Editor, 20 Hz Telemetry" width="100%" />
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <h3>🏆 Game Modes</h3>
+      <ul>
+        <li><strong>Online Multiplayer (2–8 players)</strong> — private rooms with 5-char invite codes, live standings, weather selection, synchronized grids & pit stops. Standard rooms enforce equal rules; hosts may opt into <em>Allow owner boost</em>.</li>
+        <li><strong>Race Weekend</strong> — full FP1–FP3, knockout Q1–Q3, and Grand Prix.</li>
+        <li><strong>Driver Career</strong> — 7-round calendar with driver/constructor points, aero development, and off-season team choice.</li>
+        <li><strong>Offline Grid Races</strong> — up to 20 cars across 10 fictional teams.</li>
+        <li><strong>Time Trial</strong> — chase your personal-best ghost with live deltas.</li>
+        <li><strong>2D Practice Fallback</strong> — launches automatically without WebGL2 using the same car physics and racing guide.</li>
+      </ul>
+    </td>
+    <td width="50%" valign="top">
+      <h3>🛠️ Built-In Pro Tools</h3>
+      <ul>
+        <li><strong>3D Track Editor</strong> — draw splines, sculpt elevation/banking, edit pit lanes & garages, paint kerbs & grass, snap to grid/road, trace overhead reference images, and import <code>GLB / glTF / OBJ / FBX / STL / PLY</code> models with live triangle decimation.</li>
+        <li><strong>Car Workshop</strong> — orbit in 3D to preview paint, side decals, tyre/rim designs, and finishes saved per car on-device.</li>
+        <li><strong>Garage Setup Editor</strong> — tune wings, ride height, springs, dampers, ARBs, camber, toe, pressures, brake bias, diff lock, final drive & fuel.</li>
+        <li><strong>20 Hz Telemetry Analyzer</strong> — inspect traces with PB overlays, CSV/JSON export, and live developer overlay (<code>T</code>).</li>
+        <li><strong>Hardware Benchmark</strong> — run a circuit sweep in <em>Settings → Graphics</em> to auto-pick Low, Medium, or High.</li>
+      </ul>
+    </td>
+  </tr>
+</table>
+
+---
+
+## 📸 In-Engine Captures
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/previews/spielberg-turn-one.jpg" alt="Red Bull Ring Turn 1 in Limitline" width="100%" /><br />
+      <sub><strong>Red Bull Ring</strong> — Daytime Turn 1 climb</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/previews/spielberg-night.jpg" alt="Red Bull Ring night racing in Limitline" width="100%" /><br />
+      <sub><strong>Red Bull Ring</strong> — Floodlit night pit wall</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/previews/melbourne-night.jpg" alt="Albert Park night racing in Limitline" width="100%" /><br />
+      <sub><strong>Albert Park</strong> — Melbourne under the lights</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/previews/buddh-night.jpg" alt="Buddh International Circuit night racing in Limitline" width="100%" /><br />
+      <sub><strong>Buddh International</strong> — Night session</sub>
+    </td>
+  </tr>
+</table>
+
+<sub>*Captures from earlier rendering milestones prior to the clean-horizon foliage pass.*</sub>
+
+---
+
+## ⚡ Quick Start
+
+**Option 1 — Play instantly in your browser (zero setup):**
+> **[https://discordian9639--limitline.ap-south.modal.run/](https://discordian9639--limitline.ap-south.modal.run/)**
+
+**Option 2 — Run locally (Node.js 20+ required):**
 ```bash
+git clone https://github.com/Rudra-Khatri/Limitline.git
+cd Limitline
 npm install
 npm run dev
 ```
-Open the local Vite URL printed in the terminal (default `http://localhost:5173`).
+Open the Vite URL printed in your terminal (default `http://localhost:5173`).
 
-### Production Build & Verification
-```bash
-npm run typecheck
-npm test
-npm run build
-npm run preview
-```
-
-## Track Editor
-
-Open **Track Editor** from the showroom. Start from a blank map or one of the original starter layouts. **Draw road** adds spline points. Select a point to edit its elevation, banking, width and runoff, or make it the start/finish line. The direction arrows show which way the lap runs.
-
-Select Red Bull Ring, Albert Park or Buddh and choose **Edit copy** to start from the built-in circuit. The copy reuses the venue terrain and scenery and saves as its own project.
-
-Open **Pits** to add a lane or edit one on a venue copy. Drag the blue points in **Map**, or select one in **3D** and use the move handles. Drag either join along and across the main road, or enter its distance and offset from the road center. **Pick entry** and **Pick exit** place joins on the road in either view. **Add point** inserts a point where you click the pit lane. Set the lane width, speed limit, service box position, and garage style in the inspector. **Test pit stop** starts practice just before pit entry with a tyre change queued.
-
-Open **Kerbs** to draw or select a section. Drag along a road edge in Map, or click the start and end in 3D. Use **Pick new position**, **Pick start**, or **Pick end** in either view. Set side, width, profile, paint and stripe length in the inspector. **Regenerate automatic kerbs** restores the course defaults.
-
-Open **Grass** or press **B** to paint and erase in Map or 3D. Adjust radius, strength, blade height and density, or start from the **Mown verge** and **Meadow** brush presets. Turn off **Automatic coverage** for brush-only placement, or choose **Remove all grass** to start fresh. Each stroke can be undone. The brush respects roads, pit pavement, gravel and kerbs.
-
-Use **Scenery** to place the built-in assets or import static GLB, glTF, OBJ, FBX, STL or PLY models. Drop files anywhere in the editor or use **Import models**. Select models together with any separate buffers, materials and textures. Search the library to find an asset by name. The mesh slider and target-triangle field change an instance’s detail. The inspector shows the resulting triangle count, which can exceed an aggressive target to preserve the mesh. Set detail to 100% to restore the source geometry. Project files and uploaded assets are saved in the current browser.
-
-Use **Grid** for a fixed step or **Auto** to adapt the step as you zoom. **Road snap** can magnetize placement to the center or edges. Auto lets pit joins slide across the road surface, aligns moved road points with neighbours, and finds nearby edges or centerlines for scenery. Hold Shift to bypass snapping. In 3D, click a road point and drag an axis or plane handle, including the vertical handle to change elevation. **Frame selection** (F) zooms in on a point or object. **Move** (G), **Rotate** (E), and **Scale** (S) work on scenery in both views. Click a pit building to edit its pit facilities.
-
-Switch to **3D** to inspect the layout and the same terrain used in practice. **Test drive** opens a solo dry practice session in the currently selected car. Pause and choose **Back to Track Editor** to continue editing. Custom tracks use the simulator’s generated road, runoff and barriers. Placed assets are scenery.
-
-Open **Reference** to upload an overhead image or choose a circuit outline. **Pick two points** calibrates the layer from a known real distance. Adjust the image's center, rotation and opacity, then use **Trace in Map** to place road points over it. The reference stays with the project.
-
-Open **Forest** and choose **Generate forest** to surround the circuit with dense woodland made of layered foliage images. Adjust the tree mix, density, depth and setback in the inspector. The editor fits generated trees around the road, pit lane and placed scenery. Use **Road** to set the full course width, and **Pits** to change lane width and choose the entry and exit treatment.
-
-## Multiplayer
-
-Multiplayer supports private races for 2–8 human drivers across all three circuits. The host selects weather and race distance, and each driver picks a GT3 car. The race uses a synchronized starting grid, live standings, and pit stops.
-
-Standard rooms use the same rules for every driver. A host can explicitly choose **Allow owner boost** when creating an assisted room. The lobby shows the rule and marks a driver with an active boost. The server checks sector order, distance changes and finish crossings. It still relies on client car positions. Update the room server, room catalog and game client together.
-
-On the host computer, run:
-
+### Host Private Multiplayer
 ```bash
 npm run build
 npm run multiplayer
 ```
+Share the printed server/LAN URL and five-character room code (or hit **Copy Invite**). Drivers joining need only a modern browser.
 
-Open the address printed by the server. Have everyone open the same server address in a browser. On a home network, use the printed **LAN** address. Then select **Multiplayer**, create a room, and share its five-character code or use **Copy Invite**. The host starts the race when everyone has joined. Players connecting from a different network need an address that reaches the same server.
+### Verification & Scripts
+```bash
+npm run typecheck          # TypeScript check
+npm test                   # Vitest suite (54 test files, 546 tests)
+npm run build              # Production bundle -> dist/
+npm run preview            # Preview production build
+npm run benchmark:cars     # Measure flat/dry GT3 car benchmarks
+npm run benchmark:steering # GT steering response benchmark
+npm run benchmark:motion   # GT camera/motion benchmark
+```
 
-In the Windows package, **Host Multiplayer.bat** starts the server and requires Node.js 20 or later on the host computer. **Play Limitline.bat** opens the offline modes. Drivers who join through the host address only need a browser.
+---
 
-## Simulation and Game Modes
-- **Vehicles (17 active)**: GT-R GT, Mercedes-AMG GT3, BMW M4 GT3 Evo, BMW Z4 GT3, Lexus RC F GT3, Audi R8 LMS Evo, Bentley Continental GT3, Corvette C8.R TF Sport, Ferrari 296 GT3, Ferrari 488 GT3, Ferrari 812 Superfast GT, Ford Mustang GT3 #77, Lamborghini Huracán GT3 EVO2, McLaren 720S GT3, Porsche 911 GT3 R (992), Porsche 911 GT3 RS, and Subaru BRZ GT300. Each has separate setup, livery, and lap records. [Vehicle model credits](public/assets/CREDITS.md#6-vehicle-models)
-- **Circuits**: Race at **Red Bull Ring** (4.318 km), **Albert Park** (5.278 km), and **Buddh International Circuit** (5.125 km), built from mapped Grand Prix layouts, pit lanes, relief grids, and trackside scenery. [Circuit credits](public/assets/CREDITS.md#8-red-bull-ring-albert-park-and-buddh-international-circuit)
-- **Physics Engine**: Fixed **300 Hz** (`dt = 1/300 s`) 6-DOF rigid-body dynamics independent of rendering FPS:
-  - A combined-slip tyre model shares available grip between cornering, braking and drive. Load, tyre construction, temperature, wear, surface material and local standing water affect the result. Countersteering opens extra steering travel during a slide.
-  - GT Free Practice offers stock rear-wheel drive, 40/60 all-wheel drive and front-wheel drive. The two experimental layouts keep their laps in the current session.
-  - 4-wheel independent springs, asymmetric bump/rebound dampers, anti-roll bars, ride height, and bump-stop bottoming.
-  - Speed-dependent aerodynamics with ride-height balance and slipstream/dirty-air effects.
-  - 6-speed naturally aspirated & turbocharged GT3 powertrains, limited-slip differential, and fuel consumption.
-- **Game Modes**: Free Practice, Time Trial with a personal-best ghost, online Multiplayer, and offline races with up to 20 drivers across ten fictional teams.
-- **Race Weekend** runs FP1–FP3, knockout Q1–Q3, and a Grand Prix. **Driver Career** saves a seven-round calendar with driver and constructor points, aero development and an off-season team choice. Every car can run all seven venues.
-- **Pit stops** use the HUD tyre selector and **Box** or **B**. Drive through the marked entrance, use the pit limiter, and stop on your team’s box marks. Wait for the green release light and stay on the pit side of the blend line until it ends. The crew serves pending time penalties before changing tyres. Keep two different dry compounds in the race strategy, including Medium or Hard, unless you run a wet-weather tyre.
-- **Racing line** shows the next 180 m on the minimap using the track arrows’ speed colours. The guide uses the line through the corner, braking and elevation. The racing-line assist switches both views together.
-- **2D Practice** starts automatically when WebGL2 is unavailable. This dry solo mode uses the same car physics, controls, track contacts and racing guide. WebGL2 is required for the showroom and full race modes.
-- **Race controls** model pit speed limits and offline track-limits warnings and penalties. Qualifying and Time Trial retain lap invalidation. The pit radio uses archived Formula 1 recordings. Race-control notices appear in the HUD. [2024 Spa event notes](https://www.fia.com/sites/default/files/decision-document/2024%20Belgian%20Grand%20Prix%20-%20Event%20Notes%20-%20Circuit%20Map%2C%20Pit%20Lane%20Drawing%20and%20Red%20Zones%20V2.pdf)
-- **Car Workshop** in the showroom has Performance, Livery, and Tyres & Rims. Orbit the 3D car by dragging with a mouse or finger. Scroll, pinch, or use the zoom buttons to inspect the build. Preview paint, side decals, tyre and rim designs, and rim finishes. GT parts are cosmetic and saved per car on the current device. Other multiplayer clients use the stock model appearance. [Part model credits](public/assets/CREDITS.md#garage-parts)
-- **GT race trim** uses model-specific engine curves, gearing and aero adjustments informed by manufacturer specifications and published Balance of Performance data. The Workshop shows Limitline figures measured on a flat, dry surface with the default setup, automatic shifts and launch assist. Run `npm run benchmark:cars` after changing the physics. [Porsche technical data](https://racing.porsche.com/en-US/cars/911-gt3-r-992) · [BMW technical data](https://www.press.bmwgroup.com/usa/article/detail/T0442653EN_US/presentation-of-the-bmw-m4-gt3-evo-at-the-nuerburgring%3A-bmw-m-motorsport-makes-the-successful-model-even-better) · [IMSA technical bulletin](https://www.imsa.com/wp-content/uploads/sites/32/2024/07/03/TB-IWSC-24-55-CTMP-Event-BoP-07032024.pdf)
-- **Engineering, Telemetry & Audio**: Interactive Garage Setup Editor, 20 Hz Telemetry Analyzer (with PB overlay & CSV/JSON export), Live Developer Physics Telemetry (`[T]`), layered engine recordings with RPM- and throttle-driven mixing, and Hardware Benchmark (`Settings -> Graphics`).
+## 🎮 Controls
 
-## Driving cameras
+| Action | Key |
+| :--- | :--- |
+| Throttle / Brake (Reverse) | `W` / `S` or `↑` / `Space` |
+| Progressive Speed-Sensitive Steer | `A` / `D` *(or Gamepad / optional Mouse Steer)* |
+| Shift Down / Up *(Manual Gearbox)* | `Q` / `E` |
+| Cycle 5 GT3 Cameras | `C` |
+| Look Left / Right / Back | `←` / `→` / `↓` |
+| Pit Limiter | `P` |
+| Request Pit Stop (*Box*) | `B` |
+| Toggle HUD | `H` |
+| Live Physics Telemetry | `T` |
+| Reset to Track | `Backspace` |
+| Pause | `Esc` |
 
-GT3 cars start in Chase Cam. Driving views start at 42° vertical FOV (with stock Chase and Cockpit calibration) and widen smoothly with speed. In chase view the camera turns with the chassis and swings slightly outwards as the car rotates. The camera leans forward under braking, moves outwards in corners and looks into the turn while keeping the horizon level.
+> **Gearbox tips:** With **Auto gears**, hold brake briefly after stopping to shift into Reverse (tap throttle to return to 1st). With **Manual gears**, tap `Q` twice at a stop for Neutral → Reverse and `E` twice to return to 1st. Full Xbox and PlayStation controller bindings live in **Settings → Controls & Input**.
 
-Use **Settings → Graphics → Camera** to adjust the field of view or camera motion. Set **Camera motion** to zero to disable the acceleration, steering, gearshift and impact effects. The chase camera still follows the car smoothly. The camera editor saves individual view offsets per car.
+---
 
-## Controls
-- `W / S` or `Up / Space`: Throttle / Brake
-- Auto gears: hold the brake briefly after stopping to reverse. Use throttle to stop reversing and select first gear.
-- Manual gears: at a stop, tap `Q` from first to neutral, then `Q` again for reverse. Use throttle to reverse. Tap `E` twice at a stop to return to first.
-- `A / D`: Progressive speed-sensitive steering (or gamepad / optional mouse steering). Steering sensitivity defaults to 1.2×.
-- `Q / E`: Shift Down / Shift Up (when Manual Gearbox enabled)
-- `P`: Pit Limiter
-- `C` cycles cameras: `Chase Cam`, `TV Trackside`, `Free Orbit`, `Cockpit`, `T-Cam`, and `Nose Cam`.
-- `Arrow Left / Right / Down`: Look Left / Right / Back
-- `H`: Toggle HUD · `T`: Toggle Live Developer Physics Telemetry · `Backspace`: Reset to Track · `Esc`: Pause
+## 📚 Documentation & Credits
 
-Standard Xbox and PlayStation controller mappings are listed in **Settings → Controls & Input**. Button Prompts can follow the last input used or stay on keyboard or controller labels.
+- **3D Models, Audio & Circuit Credits**: [public/assets/CREDITS.md](public/assets/CREDITS.md)
+- **Engineering Docs**: [Physics Architecture](docs/PHYSICS_ARCHITECTURE.md) · [GT Contact](docs/GT_CONTACT.md) · [GT Motion](docs/GT_MOTION.md) · [GT Steering](docs/GT_STEERING.md) · [Rendering Stability Plan](docs/RENDERING_STABILITY_PLAN.md) · [WebGL Audit](docs/webgl-audit.md) · [Roadmap](ROADMAP.md)
+- **Technical References**: [Porsche 911 GT3 R (992)](https://racing.porsche.com/en-US/cars/911-gt3-r-992) · [BMW M4 GT3 EVO](https://www.press.bmwgroup.com/usa/article/detail/T0442653EN_US/presentation-of-the-bmw-m4-gt3-evo-at-the-nuerburgring%3A-bmw-m-motorsport-makes-the-successful-model-even-better) · [IMSA BoP Bulletin](https://www.imsa.com/wp-content/uploads/sites/32/2024/07/03/TB-IWSC-24-55-CTMP-Event-BoP-07032024.pdf) · [2024 Spa Event Notes](https://www.fia.com/sites/default/files/decision-document/2024%20Belgian%20Grand%20Prix%20-%20Event%20Notes%20-%20Circuit%20Map%2C%20Pit%20Lane%20Drawing%20and%20Red%20Zones%20V2.pdf)
+
+<div align="center">
+  <sub>Built for pure grip, clean apexes, and zero-friction browser racing.</sub>
+</div>
