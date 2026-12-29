@@ -239,12 +239,13 @@ export function forestCardMaterials(map: THREE.Texture) {
  * Regional sheets sample their pre-baked full-width forest wall strips; the ardennes sheet
  * composites staggered overlapping crowns directly in the fragment shader with zero extra textures.
  */
-export function forestCanopyWallMaterial(map: THREE.Texture, foliageLight?: THREE.Color): THREE.MeshBasicMaterial {
+export function forestCanopyWallMaterial(map: THREE.Texture, foliageLight?: THREE.Color, eye?: THREE.Vector3): THREE.MeshBasicMaterial {
   const region = map.userData.region as string | undefined;
   const bands = region ? PANORAMA_BANDS[region] : undefined;
+  const wallEye = eye ?? new THREE.Vector3();
   const material = new THREE.MeshBasicMaterial({
     map,
-    alphaTest: 0.30,
+    alphaTest: 0.34,
     side: THREE.DoubleSide,
     vertexColors: true,
     depthWrite: true,
@@ -252,6 +253,7 @@ export function forestCanopyWallMaterial(map: THREE.Texture, foliageLight?: THRE
   });
   if (foliageLight) material.color = foliageLight;
   material.onBeforeCompile = (shader) => {
+    shader.uniforms.wallEye = { value: wallEye };
     if (bands) {
       shader.uniforms.wallBandA = { value: new THREE.Vector2(bands[0][0], bands[0][1]) };
       shader.uniforms.wallBandB = { value: new THREE.Vector2(bands[1][0], bands[1][1]) };
@@ -262,18 +264,31 @@ export function forestCanopyWallMaterial(map: THREE.Texture, foliageLight?: THRE
         attribute float wallLayer;
         varying float vWallEdge;
         varying float vWallLayer;
-        varying vec2 vWallUv;`)
+        varying vec2 vWallUv;
+        varying vec3 vWallWorld;`)
       .replace('#include <uv_vertex>', `#include <uv_vertex>
         vWallEdge = wallEdge;
         vWallLayer = wallLayer;
-        vWallUv = uv;`);
+        vWallUv = uv;
+        vWallWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
+        uniform vec3 wallEye;
         ${bands ? 'uniform vec2 wallBandA; uniform vec2 wallBandB;' : ''}
         varying float vWallEdge;
         varying float vWallLayer;
-        varying vec2 vWallUv;`)
+        varying vec2 vWallUv;
+        varying vec3 vWallWorld;`)
       .replace('#include <map_fragment>', `
+        // Dissolve away any close ridge quad so the player ONLY ever sees real 3D trees nearby.
+        float wallDist = distance(vWallWorld, wallEye);
+        float distFade = smoothstep(58.0, 130.0, wallDist);
+        if (distFade <= 0.005) discard;
+        if (distFade < 0.995) {
+          vec3 wh = fract(gl_FragCoord.xyx * vec3(.1031,.1030,.0973));
+          wh += dot(wh, wh.yzx + 33.33);
+          if (fract((wh.x + wh.y) * wh.z) >= distFade) discard;
+        }
         vec4 wallSample;
         ${bands ? `
           vec2 band = vWallLayer < 0.5 ? wallBandB : wallBandA;
@@ -281,31 +296,26 @@ export function forestCanopyWallMaterial(map: THREE.Texture, foliageLight?: THRE
           float tileU = abs(fract(vWallUv.x * 0.5) * 2.0 - 1.0);
           vec2 sUv = vec2(mix(0.004, 0.996, tileU), mix(band.x, band.y, clamp(vWallUv.y, 0.0, 1.0)));
           wallSample = texture2D(map, sUv, -0.35);
-          // Fill lower understory skirt solidly so tree walls never float on bare grass.
-          if (vWallUv.y < 0.22) wallSample.a = max(wallSample.a, smoothstep(0.22, 0.05, vWallUv.y));
         ` : `
-          // Composite two staggered overlapping trees from the 2x2 ardennes sheet for a seamless wall.
+          // Composite two staggered overlapping trees from the 2x2 ardennes sheet for a seamless ridge.
           float uA = abs(fract(vWallUv.x * 0.95) * 2.0 - 1.0);
           float uB = abs(fract((vWallUv.x + 0.27) * 0.95) * 2.0 - 1.0);
           float rowA = mod(floor(vWallUv.x * 0.95) + vWallLayer, 4.0);
           float rowB = mod(floor((vWallUv.x + 0.27) * 0.95) + 2.0 + vWallLayer, 4.0);
-          vec2 tA = (vec2(mod(rowA, 2.0), 1.0 - floor(rowA * 0.5)) + vec2(mix(0.03, 0.97, uA), mix(0.10, 0.98, clamp(vWallUv.y * 1.08, 0.0, 1.0)))) * 0.5;
-          vec2 tB = (vec2(mod(rowB, 2.0), 1.0 - floor(rowB * 0.5)) + vec2(mix(0.03, 0.97, uB), mix(0.18, 0.98, clamp(vWallUv.y * 1.18, 0.0, 1.0)))) * 0.5;
+          vec2 tA = (vec2(mod(rowA, 2.0), 1.0 - floor(rowA * 0.5)) + vec2(mix(0.03, 0.97, uA), mix(0.06, 0.98, clamp(vWallUv.y * 1.08, 0.0, 1.0)))) * 0.5;
+          vec2 tB = (vec2(mod(rowB, 2.0), 1.0 - floor(rowB * 0.5)) + vec2(mix(0.03, 0.97, uB), mix(0.14, 0.98, clamp(vWallUv.y * 1.18, 0.0, 1.0)))) * 0.5;
           vec4 cA = texture2D(map, tA, -0.3);
           vec4 cB = texture2D(map, tB, -0.3);
           wallSample = cA.a >= cB.a ? cA : cB;
           wallSample.a = max(cA.a, cB.a);
-          if (vWallUv.y < 0.25) {
-            wallSample.rgb = mix(vec3(0.09, 0.17, 0.08), wallSample.rgb, smoothstep(0.0, 0.25, vWallUv.y));
-            wallSample.a = max(wallSample.a, smoothstep(0.25, 0.06, vWallUv.y));
-          }
         `}
-        wallSample.a *= smoothstep(0.0, 0.08 + vWallUv.y * 0.16, vWallEdge);
-        // Subtle lush chlorophyll vibrance lift matching the hero instanced trees.
-        wallSample.g = min(wallSample.g * 1.06, max(wallSample.r * 2.15, wallSample.b * 3.1) + 0.055);
+        // Soft natural taper at run ends so ridges dissolve behind real 3D trees with no hard cut.
+        wallSample.a *= smoothstep(0.0, 0.22 + vWallUv.y * 0.18, vWallEdge);
+        // Subtle lush emerald vibrance matching the real 3D trees in front.
+        wallSample.g = min(wallSample.g * 1.05, max(wallSample.r * 2.1, wallSample.b * 3.0) + 0.05);
         diffuseColor *= wallSample;`)
       .replace('#include <opaque_fragment>', '#include <opaque_fragment>\n gl_FragColor.a = 2.0;');
   };
-  material.customProgramCacheKey = () => 'forest-canopy-wall-' + Boolean(bands);
+  material.customProgramCacheKey = () => 'forest-canopy-wall-v2-' + Boolean(bands);
   return material;
 }
