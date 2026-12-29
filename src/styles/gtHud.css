@@ -692,18 +692,31 @@
   display: none !important;
 }
 
-/* Responsive sizing */
-@media (max-width: 1120px) {
-  .gt-car-status { right: calc(50% + 10.6em); gap: 0.65em; }
-  .gt-right-cluster { left: calc(50% + 10.6em); gap: 0.55em; }
+/* Smooth progressive desktop -> laptop -> tablet scaling (no abrupt disappearance) */
+@media (max-width: 1220px) {
+  .gt-car-status { right: calc(50% + 10.6em); gap: 0.72em; }
+  .gt-right-cluster { left: calc(50% + 10.6em); gap: 0.62em; }
+  .gt-arc-module { width: 5.5em; }
+}
+
+@media (max-width: 1080px) {
+  .gt-car-status { right: calc(50% + 9.2em); gap: 0.55em; }
+  .gt-right-cluster { left: calc(50% + 9.2em); gap: 0.5em; }
+  .gt-arc-module { width: 4.8em; }
   .gt-right-rings, .gt-elapsed-bar { display: none; }
 }
 
-@media (max-width: 900px) {
-  .gt-hud .gt-car-status,
+@media (max-width: 920px) {
+  .gt-car-status { right: calc(50% + 8.6em); gap: 0.4em; }
+  .gt-hud .gt-fuel-arc,
   .gt-hud .gt-right-cluster,
-  .gt-hud .gt-splits,
   .gt-hud .gt-lap-history { display: none; }
+  .gt-hud .gt-splits { padding: 0.36em 0.58em; }
+}
+
+@media (max-width: 760px) {
+  .gt-hud .gt-car-status,
+  .gt-hud .gt-splits { display: none; }
 }
 
 @media (any-pointer: coarse) and (max-width: 720px), (any-pointer: coarse) and (max-height: 540px) {

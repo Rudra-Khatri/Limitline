@@ -300,7 +300,7 @@ export function buildSpaScene(track: TrackSpline, cover: THREE.Texture, landscap
     updateFoliageView(camera, timeSec, detail, compact = false, grassDetail = detail) {
       asphalt.update(timeSec);
       setTurfTime(timeSec);
-      if (forest?.group.visible) forest.update(camera,detail,!compact);
+      if (forest?.group.visible) forest.update(camera,detail,!compact,timeSec);
       grass.update(camera, timeSec, grassDetail, compact);
       shellGrass?.update(grassDetail, camera.position);
       mappedScenery?.updateDetail(camera, detail, compact);

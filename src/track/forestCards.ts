@@ -100,9 +100,11 @@ export function forestCardMaterials(map: THREE.Texture) {
 
   const eye = new THREE.Vector3();
   const ranges = new THREE.Vector3(152,420,2400);
+  const windTime = { value: 0 };
   const useCards = (shader: THREE.WebGLProgramParametersWithUniforms, color: boolean) => {
     shader.uniforms.treeEye = {value:eye};
     shader.uniforms.treeRanges = {value:ranges};
+    shader.uniforms.treeWindTime = windTime;
     if (rects) {
       shader.uniforms.treeRects = {value:rects};
       shader.uniforms.regionalPine = {value:map.userData.region === 'red-bull-ring'};
@@ -111,6 +113,7 @@ export function forestCardMaterials(map: THREE.Texture) {
       .replace('#include <common>', `#include <common>
         ${rects ? 'uniform vec4 treeRects[8]; uniform bool regionalPine;' : ''}
         uniform vec3 treeEye, treeRanges;
+        uniform float treeWindTime;
         varying vec2 treeCoverage;
         attribute float treeLayer;
         attribute vec3 firPosition;
@@ -162,6 +165,11 @@ export function forestCardMaterials(map: THREE.Texture) {
         transformed.xz *= crownScale.x * mix(0.96,1.30,fract(instanceColor.z*7.1));
       }
       transformed.x += transformed.y * (instanceColor.z-0.5)*0.055;
+      // Gentle calm breeze sway anchored firmly at the roots (both color & shadow passes stay synced).
+      float swayFlex = smoothstep(0.08, 0.96, uv.y);
+      float swayPhase = treeWindTime * 1.15 + dot(instanceMatrix[3].xz, vec2(0.073, 0.091)) + instanceColor.z * 6.2831;
+      transformed.x += (sin(swayPhase) + 0.42 * sin(swayPhase * 2.13 + 1.4)) * swayFlex * 0.026;
+      transformed.z += cos(swayPhase * 0.87 + 2.1) * swayFlex * 0.018;
       transformed *= vec3(1.24,1.18,1.24);
     `).replace('#include <project_vertex>', `#include <project_vertex>
       if (treeCoverage.y <= treeCoverage.x) gl_Position = vec4(2.,2.,2.,1.);
@@ -231,7 +239,91 @@ export function forestCardMaterials(map: THREE.Texture) {
   prepareFoliage(material, depth, (shader, shadow) => useCards(shader, !shadow));
   material.customProgramCacheKey = () => 'forest-cards-color-' + Boolean(rects);
   depth.customProgramCacheKey = () => 'forest-cards-depth-' + Boolean(rects);
-  return { material, depth, eye, ranges };
+  return { material, depth, eye, ranges, windTime };
+}
+
+/**
+ * Squat 3-plane crossed shrub geometry for low woodland-edge underbrush (0 extra atlas bytes).
+ */
+export function forestShrubGeometry(): THREE.BufferGeometry {
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+  for (let p = 0; p < 3; p++) {
+    const a = (p * Math.PI) / 3;
+    const c = Math.cos(a), s = Math.sin(a);
+    const start = positions.length / 3;
+    for (const [u, v] of [[0, 0], [1, 0], [1, 1], [0, 1]]) {
+      const r = (u - 0.5) * 1.65;
+      const y = -0.14 + v * 1.04;
+      positions.push(c * r, y, s * r);
+      uvs.push(u, v);
+    }
+    indices.push(start, start + 1, start + 2, start, start + 2, start + 3);
+  }
+  const geom = new THREE.BufferGeometry();
+  geom.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geom.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geom.setIndex(indices);
+  geom.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.42, 0), 1.05);
+  return geom;
+}
+
+/**
+ * Dense low leafy bush material sampling only the crown region of the circuit's existing atlas
+ * (no trunks visible), softly shaded from grounded forest shadow to sunlit leaf tips.
+ */
+export function forestShrubMaterial(map: THREE.Texture, foliageLight?: THREE.Color, windTime?: { value: number }): THREE.MeshBasicMaterial {
+  const sheet = sheets[map.userData.region];
+  const rects = sheet?.trees.map(([l, t, r, b]) => new THREE.Vector4(
+    (l + 1) / 1254, 1 - (b - 1) / 1254, (r - l - 2) / 1254, (b - t - 2) / 1254));
+  const time = windTime ?? { value: 0 };
+  const material = new THREE.MeshBasicMaterial({
+    map,
+    alphaTest: 0.30,
+    side: THREE.DoubleSide,
+    depthWrite: true,
+    transparent: false,
+  });
+  if (foliageLight) material.color = foliageLight;
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.shrubWindTime = time;
+    if (rects) shader.uniforms.shrubRects = { value: rects };
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>
+        uniform float shrubWindTime;
+        ${rects ? 'uniform vec4 shrubRects[8];' : ''}`)
+      .replace('#include <uv_vertex>', `#include <uv_vertex>
+        // Sample strictly from the dense leafy canopy band (skip bare lower trunk).
+        vec2 leafUv = vec2(mix(0.08, 0.92, uv.x), mix(0.42, 0.95, uv.y));
+        if (instanceColor.z > 0.5) leafUv.x = 1.0 - leafUv.x;
+        ${rects ? `
+          int sv = int(mod(floor(instanceColor.x), 8.0));
+          vec4 srect = shrubRects[sv];
+          vMapUv = srect.xy + srect.zw * leafUv;
+        ` : `
+          float sp = mod(floor(instanceColor.x), 4.0);
+          vec2 tile = vec2(mod(sp, 2.0), 1.0 - floor(sp * 0.5));
+          vMapUv = (tile + leafUv) * 0.5;
+        `}`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        float bFlex = smoothstep(0.05, 0.95, uv.y);
+        float bPhase = shrubWindTime * 1.45 + dot(instanceMatrix[3].xz, vec2(0.11, 0.13)) + instanceColor.z * 6.2831;
+        transformed.x += sin(bPhase) * bFlex * 0.032;
+        transformed.z += cos(bPhase * 0.9 + 1.2) * bFlex * 0.022;`)
+      .replace('#include <color_vertex>', `
+        float shade = instanceColor.y * (0.36 + 0.72 * smoothstep(0.0, 0.92, uv.y));
+        vec3 sTint = mix(vec3(0.74, 0.98, 0.72), vec3(1.16, 1.15, 0.72), instanceColor.z);
+        vColor = sTint * shade;`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <map_fragment>', `
+        vec4 bush = texture2D(map, vMapUv, -0.35);
+        bush.g = min(bush.g * 1.04, max(bush.r * 2.1, bush.b * 3.0) + 0.05);
+        diffuseColor *= bush;`)
+      .replace('#include <opaque_fragment>', '#include <opaque_fragment>\n gl_FragColor.a = 2.0;');
+  };
+  material.customProgramCacheKey = () => 'forest-shrub-' + Boolean(rects);
+  return material;
 }
 
 /**
@@ -239,10 +331,11 @@ export function forestCardMaterials(map: THREE.Texture) {
  * Regional sheets sample their pre-baked full-width forest wall strips; the ardennes sheet
  * composites staggered overlapping crowns directly in the fragment shader with zero extra textures.
  */
-export function forestCanopyWallMaterial(map: THREE.Texture, foliageLight?: THREE.Color, eye?: THREE.Vector3): THREE.MeshBasicMaterial {
+export function forestCanopyWallMaterial(map: THREE.Texture, foliageLight?: THREE.Color, eye?: THREE.Vector3, windTime?: { value: number }): THREE.MeshBasicMaterial {
   const region = map.userData.region as string | undefined;
   const bands = region ? PANORAMA_BANDS[region] : undefined;
   const wallEye = eye ?? new THREE.Vector3();
+  const time = windTime ?? { value: 0 };
   const material = new THREE.MeshBasicMaterial({
     map,
     alphaTest: 0.34,
@@ -254,12 +347,14 @@ export function forestCanopyWallMaterial(map: THREE.Texture, foliageLight?: THRE
   if (foliageLight) material.color = foliageLight;
   material.onBeforeCompile = (shader) => {
     shader.uniforms.wallEye = { value: wallEye };
+    shader.uniforms.wallWindTime = time;
     if (bands) {
       shader.uniforms.wallBandA = { value: new THREE.Vector2(bands[0][0], bands[0][1]) };
       shader.uniforms.wallBandB = { value: new THREE.Vector2(bands[1][0], bands[1][1]) };
     }
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>
+        uniform float wallWindTime;
         attribute float wallEdge;
         attribute float wallLayer;
         varying float vWallEdge;
@@ -270,6 +365,7 @@ export function forestCanopyWallMaterial(map: THREE.Texture, foliageLight?: THRE
         vWallEdge = wallEdge;
         vWallLayer = wallLayer;
         vWallUv = uv;
+        transformed.x += sin(wallWindTime * 0.85 + uv.x * 5.2 + wallLayer * 1.7) * uv.y * 0.24;
         vWallWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>

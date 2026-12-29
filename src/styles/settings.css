@@ -108,7 +108,7 @@
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
   scrollbar-width: thin;
-  scrollbar-color: #637b7b var(--settings-bg);
+  scrollbar-color: #555e6e var(--settings-bg);
 }
 
 .setting-group {
@@ -178,7 +178,7 @@
 .setting-impact {
   flex: 0 0 auto;
   padding: 1px 5px;
-  border: 1px solid #3c545e;
+  border: 1px solid #3f4654;
   border-radius: 2px;
   font: 750 9px / 1.25 var(--font-sans);
   letter-spacing: 0.08em;
@@ -200,8 +200,8 @@
 
 .setting-impact.is-low {
   color: var(--settings-muted);
-  border-color: #394d56;
-  background: #19262d80;
+  border-color: #3a404d;
+  background: rgba(26, 29, 36, 0.55);
 }
 
 .settings-console .setting-tip {
@@ -210,10 +210,10 @@
   place-items: center;
   width: 17px;
   height: 17px;
-  border: 1px solid #48616c;
+  border: 1px solid #4d5564;
   border-radius: 50%;
   color: var(--settings-muted);
-  background: #111d23;
+  background: #161920;
   font: 750 10px / 1 var(--font-sans);
   transition: color 120ms ease, border-color 120ms ease, background-color 120ms ease;
 }
@@ -232,8 +232,8 @@
   padding: 9px 11px;
   border: 1px solid var(--interface-accent);
   border-radius: 3px;
-  background: #0e1920f5;
-  box-shadow: 0 12px 30px #03080bcc;
+  background: rgba(14, 16, 21, 0.96);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.72);
   pointer-events: none;
 }
 
@@ -244,7 +244,7 @@
   width: 8px;
   height: 8px;
   margin-left: -4px;
-  background: #0e1920;
+  background: #0e1015;
   border-left: 1px solid var(--interface-accent);
   border-top: 1px solid var(--interface-accent);
 }
@@ -283,7 +283,7 @@
 
 .setting-tooltip-impact.is-high { color: #ffd089; background: #3a2b14aa; }
 .setting-tooltip-impact.is-med { color: #b7e9d8; background: #17342faa; }
-.setting-tooltip-impact.is-low { color: var(--settings-muted); background: #19262daa; }
+.setting-tooltip-impact.is-low { color: var(--settings-muted); background: rgba(34, 38, 48, 0.7); }
 
 .setting-tooltip-body {
   margin: 0;
@@ -343,12 +343,12 @@
 
 .setting-range input::-webkit-slider-runnable-track {
   height: 4px;
-  background: linear-gradient(to right, var(--interface-accent) var(--setting-fill), #576c74 var(--setting-fill));
+  background: linear-gradient(to right, var(--interface-accent) var(--setting-fill), #474e5c var(--setting-fill));
 }
 
 .setting-range input::-moz-range-track {
   height: 4px;
-  background: linear-gradient(to right, var(--interface-accent) var(--setting-fill), #576c74 var(--setting-fill));
+  background: linear-gradient(to right, var(--interface-accent) var(--setting-fill), #474e5c var(--setting-fill));
 }
 
 .setting-range input::-webkit-slider-thumb {

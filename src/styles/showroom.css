@@ -208,7 +208,7 @@
   inset: 0;
   z-index: -1;
   pointer-events: none;
-  background: radial-gradient(ellipse at 54% 49%, transparent 27%, #1015128c 90%);
+  background: radial-gradient(ellipse at 54% 49%, transparent 27%, rgba(10, 11, 14, 0.56) 90%);
 }
 
 .showroom-view,
@@ -383,7 +383,7 @@
 .livery-panel .livery-controls { display: grid; align-content: start; align-items: start; gap: 8px; }
 .livery-panel .modal-footer { flex-wrap: wrap; }
 .race-parameters { display: grid; gap: 9px; }
-.race-parameters .param-card { border-left: 2px solid #586f60; padding-block: 12px; }
+.race-parameters .param-card { border-left: 2px solid #48505e; padding-block: 12px; }
 
 .race-preview-title {
   flex-direction: column;
@@ -410,15 +410,15 @@
   position: relative;
   min-height: 46px;
   padding: 7px 6px 6px;
-  border: 1px solid #b6e0c243;
+  border: 1px solid rgba(255, 255, 255, 0.16);
   border-top: 3px solid var(--team-color);
-  background: linear-gradient(145deg, color-mix(in srgb, var(--team-color) 28%, #18211c), #111815);
+  background: linear-gradient(145deg, color-mix(in srgb, var(--team-color) 28%, #161920), #0e1015);
   color: var(--showroom-cream);
   font: 750 11px / 1.15 var(--font-sans);
   cursor: pointer;
 }
 
-.team-option:hover { background: #344539; }
+.team-option:hover { background: #252a34; }
 .team-option[aria-pressed="true"] { box-shadow: inset 0 -2px var(--team-accent); border-color: var(--interface-accent); }
 
 @media (max-width: 760px) {
@@ -460,7 +460,7 @@
 
 .menu-circuit-options .btn[aria-pressed="true"] {
   border-color: var(--interface-accent);
-  background: #273624;
+  background: #281b1e;
 }
 
 .menu-circuit-detail p {
@@ -650,14 +650,14 @@
   padding: 8px 10px;
   color: var(--text-muted);
   border: 1px solid var(--border-subtle);
-  border-top: 2px solid #536459;
+  border-top: 2px solid #48505e;
   font-size: 12px;
   font-weight: 650;
 }
 .programme-sessions li[aria-current] {
-  color: var(--interface-accent);
+  color: #ffffff;
   border-top-color: var(--interface-accent);
-  background: #293b23;
+  background: #281b1e;
 }
 .programme-panel h3 { margin: 0 0 6px; }
 .programme-panel .param-card ol { padding-left: 24px; }

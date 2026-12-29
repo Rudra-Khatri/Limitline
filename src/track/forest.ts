@@ -1,7 +1,13 @@
 import * as THREE from 'three';
 import { treeCorridorBlocker } from './circuitAssets';
 import { applySceneryTransform, type SceneryTransform } from '../studio/placement';
-import { forestCanopyWallMaterial, forestCardGeometry, forestCardMaterials } from './forestCards';
+import {
+  forestCanopyWallMaterial,
+  forestCardGeometry,
+  forestCardMaterials,
+  forestShrubGeometry,
+  forestShrubMaterial,
+} from './forestCards';
 import type { TrackSpline } from './trackSpline';
 
 export interface StudioForest {
@@ -169,9 +175,93 @@ function buildForegroundFiller(
 }
 
 /**
- * Build a single-draw-call deep-horizon 3-depth GT7-style canopy ridge wall tucked well
- * BEHIND the real 3D trees and dissolved smoothly near the camera (never a close 2D wall!).
+ * Build a single-draw-call InstancedMesh of low lush bushes/underbrush tucked strictly
+ * along the front edge of wooded stretches so tall tree trunks nestle naturally into foliage.
  */
+function buildEdgeShrubs(
+  track: TrackSpline,
+  trees: Float32Array,
+  atlas: THREE.Texture,
+  heightAt: Height,
+  blocked: (x: number, z: number, r: number) => boolean,
+  foliageLight?: THREE.Color,
+  windTime?: { value: number },
+): THREE.InstancedMesh | null {
+  if (!trees.length) return null;
+  const cells = new Map<number, number[]>();
+  const key = (x: number, z: number) => Math.floor(x / 32) * 65536 + Math.floor(z / 32);
+  for (let i = 0; i < trees.length; i += 5) {
+    const k = key(trees[i], trees[i + 2]);
+    const list = cells.get(k);
+    if (list) list.push(i);
+    else cells.set(k, [i]);
+  }
+  const hasWoodsNear = (x: number, z: number): boolean => {
+    let count = 0;
+    for (let dx = -32; dx <= 32; dx += 32) for (let dz = -32; dz <= 32; dz += 32) {
+      const list = cells.get(key(x + dx, z + dz));
+      if (!list) continue;
+      for (const i of list) {
+        if ((trees[i] - x) ** 2 + (trees[i + 2] - z) ** 2 <= 38 ** 2 && ++count >= 3) return true;
+      }
+    }
+    return false;
+  };
+  const sites: number[] = [];
+  const cap = 1200;
+  const stepS = 7.5;
+  const steps = Math.max(12, Math.ceil(track.totalLength / stepS));
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < steps && sites.length / 5 < cap; i++) {
+      const s = (i * track.totalLength) / steps;
+      const { pos, right, sample } = track.getInterpolatedAtS(s);
+      const rail = side < 0 ? sample.leftBarrier : sample.rightBarrier;
+      const bx = pos.x + rail * right.x;
+      const bz = pos.z + rail * right.z;
+      const nx = side * right.x;
+      const nz = side * right.z;
+      if (!hasWoodsNear(bx + nx * 24, bz + nz * 24)) continue;
+      const r1 = random(i, side + 11, 211);
+      const r2 = random(i, side + 17, 613);
+      const r3 = random(i, side + 23, 887);
+      if (r1 < 0.16) continue;
+      const d = 5.5 + r2 * 13.0;
+      const shift = (r3 - 0.5) * 6.0;
+      const x = bx + nx * d - right.z * shift;
+      const z = bz + nz * d + right.x * shift;
+      const h = 1.9 + r1 * 2.1;
+      const radius = h * 0.95;
+      if (blocked(x, z, radius) || track.getPitPavementEdge(x, z) < radius + 2.5) continue;
+      const g = track.queryVisualGround(x, z);
+      const st = track.getSampleAtS(g.trackS);
+      if (g.trackOffset >= st.leftBarrier - radius && g.trackOffset <= st.rightBarrier + radius) continue;
+      sites.push(x, heightAt(x, z), z, h, r3);
+    }
+  }
+  const count = sites.length / 5;
+  if (!count) return null;
+  const geom = forestShrubGeometry();
+  const mat = forestShrubMaterial(atlas, foliageLight, windTime);
+  const mesh = new THREE.InstancedMesh(geom, mat, count);
+  mesh.name = 'Woodland shrubs';
+  const proxy = new THREE.Object3D();
+  const tint = new THREE.Color();
+  for (let i = 0; i < count; i++) {
+    const x = sites[i * 5], y = sites[i * 5 + 1], z = sites[i * 5 + 2], h = sites[i * 5 + 3], seed = sites[i * 5 + 4];
+    proxy.position.set(x, y, z);
+    proxy.rotation.set(0, seed * Math.PI * 2, 0);
+    const w = h * (0.95 + (seed * 3.1 % 1) * 0.45);
+    proxy.scale.set(w, h, w);
+    proxy.updateMatrix();
+    mesh.setMatrixAt(i, proxy.matrix);
+    const species = Math.floor(seed * 8);
+    const tone = 0.72 + ((seed * 7.3) % 1) * 0.36;
+    mesh.setColorAt(i, tint.setRGB(species, tone, seed));
+  }
+  mesh.computeBoundingSphere();
+  return mesh;
+}
+
 function buildCanopyRidgeWall(
   track: TrackSpline,
   trees: Float32Array,
@@ -180,6 +270,7 @@ function buildCanopyRidgeWall(
   blocked: (x: number, z: number, r: number) => boolean,
   foliageLight?: THREE.Color,
   eye?: THREE.Vector3,
+  windTime?: { value: number },
 ): THREE.Mesh | null {
   if (!trees.length) return null;
   const cells = new Map<number, number[]>();
@@ -299,7 +390,7 @@ function buildCanopyRidgeWall(
   geom.setAttribute('wallLayer', new THREE.Float32BufferAttribute(layers, 1));
   geom.setIndex(indices);
   geom.computeBoundingSphere();
-  const mat = forestCanopyWallMaterial(atlas, foliageLight, eye);
+  const mat = forestCanopyWallMaterial(atlas, foliageLight, eye, windTime);
   const mesh = new THREE.Mesh(geom, mat);
   mesh.name = 'Woodland canopy ridge';
   mesh.frustumCulled = false;
@@ -330,7 +421,7 @@ export function buildForest(inputTrees: Float32Array, atlas: THREE.Texture, opti
     if (cell) cell.push(i);
     else cells.set(key, [i]);
   }
-  const { material, depth, eye, ranges } = forestCardMaterials(atlas);
+  const { material, depth, eye, ranges, windTime } = forestCardMaterials(atlas);
   if (options.foliageLight) material.color = options.foliageLight;
   const geometries = [forestCardGeometry(0), forestCardGeometry(1),
     ...[77,138,321,590].map(seed => forestCardGeometry(2,seed))];
@@ -404,9 +495,22 @@ export function buildForest(inputTrees: Float32Array, atlas: THREE.Texture, opti
       wallBlocked,
       options.foliageLight,
       eye,
+      windTime,
     )
     : null;
   if (canopyWall) group.add(canopyWall);
+  const shrubs = options.track && !options.editable && atlas.image
+    ? buildEdgeShrubs(
+      options.track,
+      trees,
+      atlas,
+      options.heightAt ?? (() => 0),
+      wallBlocked,
+      options.foliageLight,
+      windTime,
+    )
+    : null;
+  if (shrubs) group.add(shrubs);
   let lastX = Infinity, lastY = Infinity, lastZ = Infinity, previous = -1, previousShadows = false;
   return {
     group,
@@ -418,9 +522,13 @@ export function buildForest(inputTrees: Float32Array, atlas: THREE.Texture, opti
       i.mesh.computeBoundingSphere();
       lastX = Infinity;
     },
-    update(camera: THREE.PerspectiveCamera, detail: 0 | 1 | 2, shadows = true) {
+    update(camera: THREE.PerspectiveCamera, detail: 0 | 1 | 2, shadows = true, timeSec = 0) {
       eye.copy(camera.position);
+      windTime.value = timeSec;
       const { x, y, z } = eye;
+      if (shrubs) {
+        shrubs.visible = camera.position.distanceTo(shrubs.boundingSphere!.center) < 420 + shrubs.boundingSphere!.radius;
+      }
       if (detail === previous && shadows === previousShadows && (x - lastX) ** 2 + (y - lastY) ** 2 + (z - lastZ) ** 2 < 6 ** 2) return;
       ranges.set([56,108,152][detail],420,[950,1650,2400][detail]);
       lastX = x; lastY = y; lastZ = z; previous = detail; previousShadows = shadows;
@@ -444,6 +552,11 @@ export function buildForest(inputTrees: Float32Array, atlas: THREE.Texture, opti
       }
     },
     dispose() {
+      if (shrubs) {
+        shrubs.dispose();
+        shrubs.geometry.dispose();
+        (shrubs.material as THREE.Material).dispose();
+      }
       if (canopyWall) {
         canopyWall.geometry.dispose();
         (canopyWall.material as THREE.Material).dispose();

@@ -2,7 +2,7 @@
 
 .camera-editor.modal-backdrop {
   --cam-edge: clamp(9px, 2.4vw, 42px);
-  --cam-line: #bcd3ff28;
+  --cam-line: rgba(255, 255, 255, 0.14);
   --cam-row: clamp(36px, 6.8dvh, 52px);
   justify-content: flex-start;
   align-items: center;
@@ -21,7 +21,7 @@
   width: clamp(290px, 35vw, 395px);
   max-width: 100%;
   max-height: 100%;
-  background: linear-gradient(130deg, #1a304af5, #0d1524ed);
+  background: linear-gradient(130deg, rgba(16, 18, 24, 0.96), rgba(9, 10, 14, 0.94));
   border-top: 3px solid var(--interface-accent);
   box-shadow: 0 14px 36px #0005;
 }
@@ -44,11 +44,11 @@
   text-transform: uppercase;
   touch-action: manipulation;
 }
-.cam-panel button:is(:hover,:focus-visible) { background: #bfdcff24; }
+.cam-panel button:is(:hover,:focus-visible) { background: rgba(255, 255, 255, 0.12); }
 #cam-toggle { margin-left: auto; padding-inline: 15px; }
-.cam-picker { background: #dfeaff; color: #132642; }
+.cam-picker { background: #eceff4; color: #12151b; }
 .cam-picker button { min-width: 44px; }
-.cam-picker button:hover { background: #17274018; }
+.cam-picker button:hover { background: rgba(18, 21, 27, 0.1); }
 #cam-view { flex: 1; font: 900 21px/1 var(--font-display); }
 .cam-axes { overflow: auto; scrollbar-width: thin; }
 .cam-row {
@@ -60,7 +60,7 @@
   font-size: clamp(11px, 1vw, 14px);
   font-weight: 650;
 }
-.cam-row:focus-within { background: #5280ca38; }
+.cam-row:focus-within { background: rgba(224, 40, 48, 0.16); }
 .cam-row output { text-align: right; font-variant-numeric: tabular-nums; color: var(--interface-accent); }
 .cam-row svg { width: 14px; }
 .cam-row input[type=range] {
@@ -80,7 +80,7 @@
   box-shadow: 0 1px 5px #0007;
 }
 .cam-row input::-moz-range-thumb { background: white; width: 12px; height: 15px; border-radius: 2px; }
-.cam-panel footer { background: #070f1fa8; }
+.cam-panel footer { background: rgba(9, 10, 14, 0.72); }
 .cam-panel footer button { flex: 1; }
 #cam-apply { background: var(--interface-accent); color: #ffffff; }
 .cam-hint {
@@ -92,7 +92,7 @@
   align-items: center;
   gap: 8px;
   padding: 8px 14px;
-  background: #0e192bd6;
+  background: rgba(12, 14, 19, 0.88);
   font-size: 12px;
   pointer-events: none;
 }
