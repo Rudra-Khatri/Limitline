@@ -136,10 +136,12 @@ export function applyRoadWear(
   floodCount: number,
   hasNormalMap: boolean,
   allowBumpPerturb: boolean,
+  deposits: THREE.Texture,
 ): void {
   const cacheSuffix = hasNormalMap ? '-nrm' : allowBumpPerturb ? '-bmp' : '-smooth';
-  material.customProgramCacheKey = () => `track-surface-v2${cacheSuffix}-${floodCount}`;
+  material.customProgramCacheKey = () => `track-surface-v3${cacheSuffix}-${floodCount}`;
   filterCarSpecular(material, shader => {
+    shader.uniforms.trackDeposits = {value:deposits};
     shader.uniforms.trackWear = { value: wear };
     shader.uniforms.trackWetFilm = wetFilm;
     shader.uniforms.trackNightGlow = nightGlow;
@@ -149,51 +151,82 @@ export function applyRoadWear(
         attribute vec3 roadWear;
         varying vec4 vRoadWear;
         varying float vRoadCamDist;
+        varying vec2 vRoadWorldXZ;
       `)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
-        vRoadWear = vec4(roadWear, smoothstep(-0.6, 0.4, sin(roadWear.y * 106.814)));
+        vRoadWear = vec4(roadWear, 1.0);
+        vRoadWorldXZ = (modelMatrix * vec4(transformed, 1.0)).xz;
       `)
       .replace('#include <project_vertex>', `#include <project_vertex>
         vRoadCamDist = length(mvPosition.xyz);
       `);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
-        uniform sampler2D trackWear;
+        uniform sampler2D trackWear, trackDeposits;
         uniform float trackWetFilm;
         uniform float trackNightGlow;
         uniform float uRoadTime;
         varying vec4 vRoadWear;
         varying float vRoadCamDist;
-
+        varying vec2 vRoadWorldXZ;
+        float rdHash21(vec2 p) {
+          p = fract(p * vec2(127.1, 311.7));
+          p += dot(p, p + 34.23);
+          return fract(p.x * p.y);
+        }
+        float rdNoise(vec2 p) {
+          vec2 i = floor(p);
+          vec2 f = fract(p);
+          f = f * f * (3.0 - 2.0 * f);
+          return mix(
+            mix(rdHash21(i), rdHash21(i + vec2(1.0, 0.0)), f.x),
+            mix(rdHash21(i + vec2(0.0, 1.0)), rdHash21(i + vec2(1.0, 1.0)), f.x),
+            f.y
+          );
+        }
       `)
       .replace('#include <map_fragment>', `#include <map_fragment>
-        // Fade high-frequency asphalt grain and normal perturbation with distance so distant tarmac never shimmers.
-        float roadNearDetail = 1.0 - smoothstep(24.0, 34.0, vRoadCamDist);
+        // Keep genuine asphalt stone relief visible further down the road without distant shimmer.
+        float roadNearDetail = 1.0 - smoothstep(45.0, 95.0, vRoadCamDist);
+        float roadMicroFade = 1.0 - smoothstep(14.0, 46.0, vRoadCamDist);
         vec2 road = vRoadWear.xy;
-        vec2 surfaceMask = texture2D(trackWear, vec2(road.x, 1.0 - road.y)).rg;
-        float rubber = surfaceMask.r;
-        float groove = smoothstep(0.03, 0.74, vRoadWear.z);
+        vec3 surfaceMask = texture2D(trackWear, vec2(road.x, 1.0 - road.y)).rgb;
+        float rubber = mix(surfaceMask.r, 1.0, texture2D(trackDeposits,road).r);
+        float tarSeal = smoothstep(0.18, 0.72, surfaceMask.b);
+        float macroWear = rdNoise(vRoadWorldXZ * 0.065 + vec2(4.1, -2.7)) * 0.60
+          + rdNoise(vRoadWorldXZ * 0.23 - vec2(7.3, 1.9)) * 0.40;
+        float stoneMid = rdNoise(vRoadWorldXZ * 1.9 + vec2(-3.2, 8.1));
+        float stoneFine = rdHash21(floor(vRoadWorldXZ * 26.0));
+        float groove = clamp(rubber * 1.15 + smoothstep(0.15, 0.90, vRoadWear.z) * 0.26 * (0.65 + 0.35 * macroWear), 0.0, 1.0);
         float edge = abs(road.x * 2.0 - 1.0);
-        float aggregate = sampledDiffuseColor.g;
+        // Normalize linear scan green (mean ~0.01 on dark asphalt_track_diff) for glint & micro-relief.
+        float aggregate = clamp(sqrt(max(sampledDiffuseColor.g, 0.0)) * 2.2, 0.0, 1.0);
         #ifdef USE_ROUGHNESSMAP
-          // Preserve the scan's mip-filtered colour beyond the normal-detail fade.
-          diffuseColor.rgb = diffuse * sampledDiffuseColor.rgb * vec3(0.91,1.12,1.32);
+          // Lift the very dark scanned asphalt (~0.01 linear) to realistic sunlit neutral charcoal (~0.033 linear),
+          // matching the pit-lane scan and giving room for rubber tracks and tar cracks to read clearly.
+          diffuseColor.rgb = diffuse * sampledDiffuseColor.rgb * vec3(2.40, 3.20, 3.75);
         #else
-          diffuseColor.rgb = diffuse * mix(vec3(0.029,0.034,0.042), sampledDiffuseColor.rgb, roadNearDetail);
+          diffuseColor.rgb = diffuse * mix(vec3(0.036, 0.041, 0.048), sampledDiffuseColor.rgb, roadNearDetail);
         #endif
-        float shoulder = smoothstep(0.84, 1.0, edge);
-        float drainageNoise = mix(0.5, surfaceMask.g, 0.45 + 0.55 * roadNearDetail);
+        float shoulder = smoothstep(0.80, 1.0, edge);
+        float drainageNoise = mix(0.5, surfaceMask.g, 0.55 + 0.45 * roadNearDetail);
         float pool = smoothstep(0.34, 0.70, drainageNoise + 0.08 * shoulder - 0.16 * groove);
         float puddleMask = pool * smoothstep(0.08, 0.55, trackWetFilm);
-        vec3 base = diffuseColor.rgb * mix(vec3(1.0),vec3(0.40,0.40,0.42),groove);
-        base *= 1.0 + (drainageNoise - 0.5) * 0.05;
+        // Multi-scale granular aggregate & paving tonal variation eliminates the smooth plastic look.
+        vec3 base = diffuseColor.rgb;
+        base *= 0.86 + 0.26 * macroWear + (drainageNoise - 0.5) * 0.16;
+        base *= 1.0 + (stoneMid - 0.5) * 0.20 * roadNearDetail + (stoneFine - 0.5) * 0.22 * roadMicroFade;
+        // Slightly paler, warmer sun-bleached stone outside the rubbered groove.
+        base *= mix(vec3(1.06, 1.04, 1.00), vec3(0.56, 0.55, 0.57), groove * (1.0 - 0.20 * trackWetFilm));
         base *= 1.0 - trackWetFilm * (0.24 * pool - 0.06 * groove);
-        base *= 1.0 - 0.34 * rubber * (1.0 - 0.22 * trackWetFilm);
-        // Subtle dark tyre marbles accumulated outside the clean racing line.
-        float marbleBand = smoothstep(0.66, 0.84, edge) * (1.0 - smoothstep(0.92, 1.0, edge));
-        float marbleNoise = smoothstep(0.56, 0.82, surfaceMask.g);
-        base *= 1.0 - 0.16 * marbleBand * marbleNoise * (1.0 - groove * 0.85);
-        diffuseColor.rgb = base * (1.0 - 0.06 * shoulder);
+        // Dark warm-charcoal bitumen crack seals & grid oil spots (free B channel).
+        base = mix(base, base * vec3(0.38, 0.36, 0.34), tarSeal * 0.72);
+        // Realistic dark tyre marbles & dusty grit accumulated along outer track edges.
+        float marbleBand = smoothstep(0.62, 0.84, edge) * (1.0 - smoothstep(0.95, 1.0, edge));
+        float marbleSpeck = smoothstep(0.58, 0.86, surfaceMask.g * 0.6 + stoneMid * 0.4);
+        float marbleDots = smoothstep(0.82, 0.96, stoneFine) * roadMicroFade;
+        base *= 1.0 - (0.20 * marbleSpeck + 0.22 * marbleDots) * marbleBand * (1.0 - groove * 0.75);
+        diffuseColor.rgb = base * (1.0 - 0.08 * shoulder);
       `);
     if (hasNormalMap) {
       shader.fragmentShader = shader.fragmentShader
@@ -217,31 +250,33 @@ export function applyRoadWear(
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
         #ifdef USE_ROUGHNESSMAP
-          float relief = (texelRoughness.g - 0.75) * 0.42 * roadNearDetail;
+          float relief = (texelRoughness.g - 0.75) * 0.48 * roadNearDetail;
         #else
           float relief = 0.0;
         #endif
-        roughnessFactor = mix(0.82, 0.42, groove) + relief - 0.08 * puddleMask;
+        // Matte dusty outer stone (~0.90) vs satin polished rubbered line (~0.52) vs glossy tar crack seals (~0.42).
+        float dryRough = mix(0.90, 0.52, groove) + (macroWear - 0.5) * 0.14 + (stoneMid - 0.5) * 0.12 * roadNearDetail + relief;
+        roughnessFactor = clamp(mix(dryRough, 0.42, tarSeal * 0.75) - 0.14 * puddleMask, 0.16, 0.97);
       `)
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
         {
-          // Dry rubber absorbs skylight at grazing angles. Restore wet reflections with the film.
-          float absorption = groove * (1.0 - trackWetFilm);
-          reflectedLight.directSpecular *= 1.0 - absorption * 0.92;
-          reflectedLight.indirectSpecular *= mix(0.52, 1.0, trackWetFilm) * (1.0 - absorption * 0.84);
+          // Subtle polished-rubber satin grazing reflection (never dead matte black, never plastic).
+          float polished = groove * (1.0 - trackWetFilm);
+          reflectedLight.directSpecular *= mix(0.68, 1.18, polished);
+          reflectedLight.indirectSpecular *= mix(0.46, 0.88, max(polished, trackWetFilm));
           // Boosted Schlick Fresnel (pow(1.0 - NdotV, 5.0)) for native-sim grazing asphalt sheen.
           float roadNdotV = saturate(dot(normal, geometryViewDir));
           float roadOmv = 1.0 - roadNdotV;
           float roadF5 = roadOmv * roadOmv;
           roadF5 = roadF5 * roadF5 * roadOmv;
-          float drySheen = 0.004 + 0.006 * groove;
+          float drySheen = 0.014 + 0.052 * groove + 0.075 * tarSeal;
           float wetSheen = mix(drySheen, 0.85, puddleMask) + 0.24 * trackWetFilm * (0.35 + 0.65 * pool);
-          reflectedLight.indirectSpecular += vec3(0.76, 0.82, 0.92) * roadF5 * wetSheen * (1.0 - trackNightGlow * 0.55);
-          // Distance-faded dry aggregate micro-sparkle at low grazing sunlight angles.
-          float sparkFade = roadNearDetail * (1.0 - trackWetFilm) * (1.0 - groove * 0.5);
+          reflectedLight.indirectSpecular += vec3(0.78, 0.82, 0.90) * roadF5 * wetSheen * (1.0 - trackNightGlow * 0.55);
+          // Distance-faded dry aggregate stone micro-sparkle at low grazing sunlight angles.
+          float sparkFade = roadNearDetail * (1.0 - trackWetFilm) * (1.0 - groove * 0.45);
           if (sparkFade > 0.01) {
-            float glint = smoothstep(0.72, 0.94, aggregate) * roadF5;
-            reflectedLight.directSpecular += vec3(0.85, 0.84, 0.80) * glint * sparkFade * 0.18;
+            float glint = smoothstep(0.66, 0.94, aggregate * 0.55 + stoneFine * 0.45) * roadF5;
+            reflectedLight.directSpecular += vec3(0.88, 0.86, 0.80) * glint * sparkFade * 0.26;
           }
           // Subtle animated raindrop ring ripple glint on close-up wet puddles.
           float rainRipple = puddleMask * roadNearDetail * trackWetFilm;

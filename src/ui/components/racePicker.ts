@@ -103,7 +103,7 @@ export function drawCircuitTiles(root: ParentNode): void {
     }
     ctx.beginPath();
     ctx.arc(...point(road[0]), strokeWidth, 0, 2 * Math.PI);
-    ctx.fillStyle = '#c8fb68';
+    ctx.fillStyle = '#e02830';
     ctx.fill();
   }
 }

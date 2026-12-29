@@ -1,3 +1,4 @@
+import { kerbLift, kerbRib, kerbSpacing } from '../src/track/kerbs';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { ConeGeometry, Group, Mesh, Texture } from 'three';
@@ -31,7 +32,7 @@ function loadTerrainHeight(id: string, bounds: readonly number[]): (x: number, z
   };
 }
 
-describe('Automated 3D geometry audit across all 30 circuits', () => {
+describe('Automated 3D geometry audit across all 29 circuits', () => {
   const dummy = new Texture();
 
   it.each(ALL_CIRCUITS)('$id ($shortName) has zero road intrusions, mirrored banners, stale bounds, or NaN geometry', c => {
@@ -65,4 +66,21 @@ describe('Automated 3D geometry audit across all 30 circuits', () => {
       'building-on-road': 0,
     });
   });
+});
+
+it.each(ALL_CIRCUITS)('$id has separated, rideable kerb teeth on both sides', c => {
+  const track = c.createTrack();
+  const ends = {left: -Infinity, right: -Infinity};
+  for (const zone of track.kerbZones) {
+    expect(zone.startS).toBeGreaterThanOrEqual(ends[zone.side]);
+    ends[zone.side] = zone.endS;
+    const pitch = kerbSpacing(zone);
+    const height = (s: number, across: number) =>
+      (kerbLift(zone.profile ?? 'bevel', across) + kerbRib(zone, zone.startS + s*pitch, across));
+    expect(height(2.5, 0)).toBe(0);
+    expect(height(2.5, 1)).toBe(0);
+    expect(height(2.5, .5)).toBeLessThan(.04);
+    expect(height(2.5, .5)-height(2, .5)).toBeGreaterThan(.018);
+    expect(height(2.5, .5)).toBeCloseTo(height(3.5, .5), 5);
+  }
 });

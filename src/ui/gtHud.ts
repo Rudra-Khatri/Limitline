@@ -6,13 +6,11 @@ import type { SimUiSnapshot } from '../sim/simulator';
 import type { TrackSpline } from '../track/trackSpline';
 import { shortCompoundCode } from './hudLayout';
 import {
-  buildArcGaugeSvg,
   buildChassisTyreSvg,
-  buildGtRpmArchSvg,
+  buildShiftLights,
   conditionMeta,
   createMfdWidget,
   hudIcon,
-  setArcGaugeFraction,
   setHudText,
 } from './hudWidgets';
 import { RaceMap } from './raceMap';
@@ -78,28 +76,25 @@ export function mountGtHud(root: HTMLElement, track: TrackSpline, spec: VehicleP
         <span class="gt-compound-tag gt-compound-rear">S4</span>
       </div>
       <div class="gt-arc-module gt-fuel-arc" aria-label="Fuel level">
-        ${buildArcGaugeSvg('gt-fuel', 31, 4.2, -125, 125)}
-        <span class="gt-arc-glyph">${hudIcon('fuel')}</span>
-        <span class="gt-arc-e">E</span>
-        <span class="gt-arc-f">F</span>
+        <span>Fuel</span>
         <strong class="gt-arc-val gt-fuel-val">35.0 kg</strong>
       </div>
       <div class="gt-assist-grid" aria-label="Vehicle systems">
-        <span class="gt-ring-icon" data-sys="abs" title="ABS">${hudIcon('abs')}<b>ABS</b></span>
-        <span class="gt-ring-icon" data-sys="tc" title="Traction Control">${hudIcon('tc')}<b>TCS</b></span>
-        <span class="gt-ring-icon" data-sys="pit" title="Pit Limiter">${hudIcon('pit')}<b>PIT</b></span>
-        <span class="gt-ring-icon" data-sys="dmg" title="Damage">${hudIcon('damage')}<b>DMG</b></span>
+        <span class="gt-ring-icon" data-sys="abs" title="ABS"><b>ABS</b></span>
+        <span class="gt-ring-icon" data-sys="tc" title="Traction Control"><b>TCS</b></span>
+        <span class="gt-ring-icon" data-sys="pit" title="Pit Limiter"><b>PIT</b></span>
+        <span class="gt-ring-icon" data-sys="dmg" title="Damage"><b>DMG</b></span>
       </div>
     </div>
 
     <div class="gt-dash" data-hud-item="dash" aria-label="Speed, gear, and pedals">
       <div class="gt-pedal-wrap gt-pedal-brake" aria-label="Brake">
         <div class="gt-bracket-track"><i class="gt-pedal-fill-brk"></i></div>
-        <span class="gt-pedal-icon">${hudIcon('brake')}</span>
+        <span class="gt-pedal-icon">B</span>
       </div>
       <div class="gt-drive">
         <span class="gt-auto-brake" hidden>${hudIcon('autoBrake')}AUTO BRAKE</span>
-        <div class="gt-rpm-wrap">${buildGtRpmArchSvg()}</div>
+        <div class="gt-rpm-wrap">${buildShiftLights()}</div>
         <div class="gt-drive-readouts">
           <div class="gt-speed"><small>km/h</small></div>
           <div class="gt-gear-col">
@@ -115,20 +110,17 @@ export function mountGtHud(root: HTMLElement, track: TrackSpline, spec: VehicleP
       </div>
       <div class="gt-pedal-wrap gt-pedal-gas" aria-label="Throttle">
         <div class="gt-bracket-track"><i class="gt-pedal-fill-thr"></i></div>
-        <span class="gt-pedal-icon">${hudIcon('power')}</span>
+        <span class="gt-pedal-icon">T</span>
       </div>
     </div>
 
     <div class="gt-right-cluster" data-hud-item="rightCluster" aria-label="G-load and power">
       <div class="gt-assist-grid gt-right-rings" aria-label="Electronic aids">
-        <span class="gt-ring-icon" data-sys="autoBrk" title="Brake Assist">${hudIcon('autoBrake')}<b>BRK</b></span>
-        <span class="gt-ring-icon" data-sys="shift" title="Shift Indicator">${hudIcon('power')}<b>RPM</b></span>
+        <span class="gt-ring-icon" data-sys="autoBrk" title="Brake Assist"><b>BRK</b></span>
+        <span class="gt-ring-icon" data-sys="shift" title="Shift Indicator"><b>RPM</b></span>
       </div>
       <div class="gt-arc-module gt-power-arc" aria-label="${isTurbo ? 'Turbo power output' : 'Engine power output'}">
-        ${buildArcGaugeSvg('gt-power', 31, 4.2, -125, 125)}
-        <span class="gt-arc-glyph">${hudIcon(isTurbo ? 'turbo' : 'power')}</span>
-        <span class="gt-arc-e">0</span>
-        <span class="gt-arc-f">${Math.round(peakPowerKw)}</span>
+        <span>Power</span>
         <strong class="gt-arc-val gt-power-val">0 kW</strong>
       </div>
       <div class="gt-load" aria-label="G-force meter"><div><i></i></div><span>0.0 G</span></div>
@@ -171,7 +163,7 @@ export function mountGtHud(root: HTMLElement, track: TrackSpline, spec: VehicleP
   } else {
     actionsEl.dataset.hudItem = 'actions';
   }
-  find('#h-mobile-position-group span').textContent = 'POSITION';
+  find('#h-mobile-position-group span').textContent = 'POS';
 
   const board = find('.hud-tyre-board');
   board.hidden = true;
@@ -214,7 +206,6 @@ export function mountGtHud(root: HTMLElement, track: TrackSpline, spec: VehicleP
   const fuelModule = find('.gt-fuel-arc');
   const powerVal = find('.gt-power-val');
   const powerModule = find('.gt-power-arc');
-  const powerMaxLabel = find('.gt-power-arc .gt-arc-f');
   const transLabel = find('.gt-trans');
   const autoBrake = find('.gt-auto-brake');
   const loadText = find('.gt-load span');
@@ -240,6 +231,7 @@ export function mountGtHud(root: HTMLElement, track: TrackSpline, spec: VehicleP
     pit: find('[data-lamp="pit"]'),
   };
 
+  let previousLights = 0;
   let lastCondKey = '';
   let lastLapHistoryKey = '';
   let lastCompound = '';
@@ -260,10 +252,9 @@ export function mountGtHud(root: HTMLElement, track: TrackSpline, spec: VehicleP
 
       if (t.enginePowerKw > peakPowerKw) {
         peakPowerKw = Math.ceil(t.enginePowerKw / 10) * 10;
-        powerMaxLabel.textContent = String(peakPowerKw);
       }
 
-      elapsedVal.textContent = snap.elapsedMs ? formatLapTime(snap.elapsedMs) : '0:00.000';
+      setHudText(elapsedVal, snap.elapsedMs ? formatLapTime(snap.elapsedMs) : '0:00.000');
 
       const showDelta = Boolean(tm.bestLap && tm.lapStarted && tm.lapValid && snap.raceStartPhase !== 'finished');
       clockDelta.hidden = !showDelta;
@@ -295,7 +286,7 @@ export function mountGtHud(root: HTMLElement, track: TrackSpline, spec: VehicleP
         }
       }
 
-      overview.draw(t, snap.standings, snap.cameraMode, snap.pitPhase !== 'idle', false, snap.racingPreview, 'overview');
+      if (root.dataset.hideMap !== 'true') overview.draw(t, snap.standings, snap.cameraMode, snap.pitPhase !== 'idle', false, snap.racingPreview, 'overview');
       sectors.hidden = !tm.sector1Ms && !tm.sector2Ms && !tm.sector3Ms;
 
       if (snap.tyreCompound !== lastCompound) {
@@ -315,23 +306,24 @@ export function mountGtHud(root: HTMLElement, track: TrackSpline, spec: VehicleP
 
       const fuelCap = Math.max(10, snap.fuelStartKg ?? spec.dryMassKg * 0.05, t.fuelKg);
       const fuelFrac = clamp(t.fuelKg / fuelCap, 0, 1);
-      setArcGaugeFraction(fuelModule, 'gt-fuel', fuelFrac);
+      fuelModule.style.setProperty('--amount', `${(fuelFrac * 100).toFixed(1)}%`);
       fuelModule.dataset.low = String(fuelFrac <= 0.18 || t.fuelKg <= 5);
       setHudText(fuelVal, `${t.fuelKg.toFixed(1)} kg`);
 
       const kw = Math.max(0, t.enginePowerKw);
       const powerFrac = clamp(kw / Math.max(1, peakPowerKw), 0, 1);
-      setArcGaugeFraction(powerModule, 'gt-power', powerFrac);
+      powerModule.style.setProperty('--amount', `${(powerFrac * 100).toFixed(1)}%`);
       setHudText(powerVal, `${Math.round(kw)} kW`);
 
       const rpmFrac = clamp(t.rpm / spec.limiterRpm, 0, 1);
       const litCount = Math.round(rpmFrac * rpmSegs.length);
       const atShift = t.rpm >= spec.shiftUpRpm;
       rpmWrap.classList.toggle('is-shift', atShift);
-      for (let i = 0; i < rpmSegs.length; i++) {
+      for (let i = Math.min(litCount, previousLights); i < Math.max(litCount, previousLights); i++) {
         rpmSegs[i].classList.toggle('is-on', i < litCount);
       }
 
+      previousLights = litCount;
       brakeFill.style.height = `${(clamp(t.brake, 0, 1) * 100).toFixed(1)}%`;
       thrFill.style.height = `${(clamp(t.throttle, 0, 1) * 100).toFixed(1)}%`;
 
@@ -361,7 +353,7 @@ export function mountGtHud(root: HTMLElement, track: TrackSpline, spec: VehicleP
       loadDot.style.top = `${(50 - t.longG * radius).toFixed(1)}%`;
       setHudText(loadText, `${g.toFixed(1)} G`);
 
-      mfd.update(snap, peakPowerKw);
+      if (root.dataset.hideRadar !== 'true') mfd.update(snap, peakPowerKw);
     },
     dispose() {
       mfd.root.remove();

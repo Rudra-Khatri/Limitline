@@ -202,3 +202,16 @@ it('applies Low (4/2), Mid (max/4), and unchanged High anisotropy caps', async (
     setTextureAnisotropyLimit(8, 4, false);
   }
 });
+
+it('preserves the sampling pipeline and resolution floor across lighting overrides', async () => {
+  const {graphicsPreset, samplingPreset, samplingFloor, getInitialGraphicsSettings} = await import('../src/graphics/graphicsSettings');
+  for (const basePreset of ['low','medium','high'] as const) {
+    const base = graphicsPreset(basePreset);
+    const custom = getInitialGraphicsSettings({...base, preset:'custom', basePreset, shadowQuality:0,
+      reflectionQuality:0, antialiasing:false});
+    expect(samplingPreset(custom)).toBe(basePreset);
+    expect(samplingFloor(custom)).toBe(samplingFloor(base));
+    expect(custom.antialiasing).toBe(true);
+    expect(samplingFloor({...custom,resolutionScale:0.65})).toBe(0.65);
+  }
+});

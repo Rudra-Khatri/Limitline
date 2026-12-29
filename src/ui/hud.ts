@@ -526,31 +526,17 @@ export class RacingHud {
       const player = snap.standings[playerIndex];
       r.standingsTitle.textContent = snap.sessionLabel ? `P${player?.position ?? 1} · Session timing` :
         `P${player?.position ?? 1} · Lap ${Math.min(player?.lap ?? 1, snap.raceLaps)} / ${snap.raceLaps}`;
-      const nearbyCount = 6;
-      const topRows = snap.standings.slice(0, 3);
-      const firstNearby = Math.min(Math.max(3, playerIndex - 2), Math.max(3, snap.standings.length - (nearbyCount - 1)));
-      const nearbyRows = snap.standings.slice(firstNearby, firstNearby + nearbyCount);
-      const visibleMap = new Map<number, typeof snap.standings[number]>();
-      for (const entry of topRows) visibleMap.set(entry.position, entry);
-      for (const entry of nearbyRows) visibleMap.set(entry.position, entry);
-      if (player && !visibleMap.has(player.position)) visibleMap.set(player.position, player);
-      const visibleRows = [...visibleMap.values()].sort((a, b) => a.position - b.position);
+      // Centre the tower on the cars fighting for the player's position.
+      const count = this.phone.matches ? 3 : 5;
+      const start = Math.max(0, Math.min(playerIndex - Math.floor(count / 2), snap.standings.length - count));
+      const visibleRows = snap.standings.slice(start, start + count);
       const rowsKey = visibleRows.map(s =>
         `${s.position}|${s.name}|${s.isPlayer}|${s.team}|${s.gapSec.toFixed(1)}|${s.bestLapMs}|${s.disqualified}|${s.notClassified}`).join(';');
       const standingsKey = `${Boolean(snap.sessionLabel)}|${snap.tyreCompound}|${rowsKey}`;
       if (this.standingsKey !== standingsKey) {
         this.standingsKey = standingsKey;
         const nodes: HTMLElement[] = [];
-        let prevPos = 0;
         for (const entry of visibleRows) {
-          if (prevPos > 0 && entry.position > prevPos + 1) {
-            const sep = document.createElement('div');
-            sep.className = 'standing-gap';
-            sep.setAttribute('aria-hidden', 'true');
-            sep.textContent = '--:--.---';
-            nodes.push(sep);
-          }
-          prevPos = entry.position;
           const row = document.createElement('div');
           row.className = entry.isPlayer ? 'standing-row standing-player' : 'standing-row';
           const team = entry.driverId === undefined ? undefined : TEAMS[DRIVERS[entry.driverId]?.team];
@@ -584,7 +570,9 @@ export class RacingHud {
     setHudText(r.camLabel, getCameraLabel(snap.cameraMode));
     if (showPerf) {
       r.perfOverlay.style.display = 'block';
-      r.perfOverlay.innerHTML = `${snap.perf.fps} FPS (${snap.perf.frameTimeMs}ms · 1%L ${snap.perf.onePercentLowFps}) · Phys ${snap.perf.physicsTimeMs}ms<br/>Draws ${snap.perf.drawCalls} · Tris ${Math.round(snap.perf.triangles / 1000)}k · Scale ${snap.perf.resolutionScale}x${snap.perf.memoryMb ? ` · ${snap.perf.memoryMb} MB` : ''}`;
+      const gpu = snap.perf.gpuTimeMs;
+      const path = snap.perf.renderWidth ? `<br/>${snap.perf.renderWidth}×${snap.perf.renderHeight} · ${snap.perf.renderPath}` : '';
+      r.perfOverlay.innerHTML = `${snap.perf.fps} FPS (${snap.perf.frameTimeMs}ms · 1%L ${snap.perf.onePercentLowFps}) · Phys ${snap.perf.physicsTimeMs}ms${gpu === undefined ? '' : ` · GPU ${gpu.toFixed(1)}ms`}${path}<br/>Draws ${snap.perf.drawCalls} · Tris ${Math.round(snap.perf.triangles / 1000)}k · Scale ${snap.perf.resolutionScale}x${snap.perf.memoryMb ? ` · ${snap.perf.memoryMb} MB` : ''}`;
     } else {
       r.perfOverlay.style.display = 'none';
     }
@@ -604,7 +592,7 @@ export class RacingHud {
       r.devPanel.style.display = 'none';
     }
 
-    this.map.draw(t, snap.standings, snap.cameraMode, snap.pitPhase !== 'idle', this.phone.matches, snap.racingPreview, 'local');
+    if (this.prefs.gtStyle === 'classic') this.map.draw(t, snap.standings, snap.cameraMode, snap.pitPhase !== 'idle', this.phone.matches, snap.racingPreview, 'local');
 
     const { optimalTempC, tempWindowC } = TYRE_COMPOUNDS[snap.tyreCompound];
     for (let i = 0; i < 4; i++) {

@@ -5,7 +5,12 @@ import { DigitalDrive } from './gtSteering';
 export type AnalogTouch = 'steer' | 'throttle' | 'brake';
 type Source = 'idle' | 'keyboard' | 'touch' | 'tilt' | 'mouse' | 'gamepad';
 
-export function touchAxis(axis: AnalogTouch, fraction: number) {
+export function touchPedalMode(settings: Pick<ControlSettings, 'touchPedals' | 'gtKeyboardSteering'>) {
+  return settings.touchPedals ?? settings.gtKeyboardSteering ?? 'progressive';
+}
+
+export function touchAxis(axis: AnalogTouch, fraction: number, mode: 'classic' | 'progressive' = 'progressive') {
+  if (axis !== 'steer' && mode === 'classic') return 1;
   return axis === 'steer' ? clamp(2 * fraction - 1, -1, 1) : clamp(1 - fraction, 0, 1);
 }
 
@@ -91,7 +96,7 @@ export class InputConditioner {
       this.impact = Math.max(this.impact, smoothstep(1.35, 3, load / (car.totalMassKg * 9.81)));
     }
     const abs = (car.absRelease ?? 0) * (.55 + .45 * Math.sin(now * .077));
-    const weak = clamp(Math.max(slip * .7, abs) * settings.ffbStrength, 0, 1);
+    const weak = clamp(Math.max(slip * .7, abs, Math.sqrt(kerb) * .78) * settings.ffbStrength, 0, 1);
     const strong = clamp(this.impact * settings.ffbStrength, 0, 1);
     if (now - this.lastPulse < 32 || Math.max(weak, strong) < .025) return;
     this.lastPulse = now;

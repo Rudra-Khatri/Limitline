@@ -66,3 +66,31 @@ it('separates procedural braking marks around the lap seam', () => {
     }
   }
 });
+
+it('sheds High supersampling on sustained phone overload and recovers within the High scale range', () => {
+  const control = new ResolutionControl();
+  const floor = 1.5 * 0.65;
+  let scale = 1.5;
+  const frame = (ms: number) => scale = control.sample(ms, scale, 1.5, floor, 60, true);
+  frame(150);
+  for (let i = 0; i < 30; i++) frame(1000 / 60);
+  expect(scale).toBe(1.5);
+  for (let i = 0; i < 75; i++) frame(80);
+  expect(scale).toBeCloseTo(floor);
+  for (let i = 0; i < 2600; i++) frame(16);
+  expect(scale).toBe(1.5);
+});
+
+it('keeps compact phone effects on High custom overrides and honours explicit Full and fixed scale', async () => {
+  const { graphicsPreset, useCompactPost, usesDynamicResolution, getInitialGraphicsSettings } =
+    await import('../src/graphics/graphicsSettings');
+  const high = graphicsPreset('high');
+  expect(useCompactPost(high, true)).toBe(true);
+  expect(useCompactPost(high, false)).toBe(false);
+  expect(useCompactPost(graphicsPreset('medium'), true)).toBe(false);
+  const custom = { ...high, preset: 'custom', basePreset: 'high', shadowQuality: 1, reflectionQuality: 0 } as const;
+  expect(useCompactPost(custom, true)).toBe(true);
+  const fixed = getInitialGraphicsSettings({ ...custom, dynamicResolution: false, compactPost: false }, true);
+  expect(useCompactPost(fixed, true)).toBe(false);
+  expect(usesDynamicResolution(fixed, true)).toBe(false);
+});

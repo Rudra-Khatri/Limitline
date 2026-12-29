@@ -117,7 +117,7 @@ export class DigitalDrive {
 // Preserve mechanical travel for hairpins, with a smaller first movement
 // around centre and a digital reserve at medium and high speed.
 export function gtRoadWheelRequest(input: number, maxLock: number, speed: number, forward: number,
-  digital: boolean, wheels: WheelTelemetry[]) {
+  digital: boolean, wheels: WheelTelemetry[], brake = 0) {
   const centre = smoothstep(5, 25, forward) * (1 - smoothstep(0.12, 0.68, Math.abs(input)));
   let angle = input * maxLock * (1 - tune.centreReduction * centre);
   if (digital) {
@@ -134,6 +134,13 @@ export function gtRoadWheelRequest(input: number, maxLock: number, speed: number
       - tune.fastReserve * smoothstep(38, 49, speed);
     angle *= 1 + tune.extraTravel * held * spare * smoothstep(10, 20, forward);
     angle *= 1 - tune.midReserve * smoothstep(15, 25, forward) * (1 - smoothstep(35, 48, forward));
+  }
+  // Recover a little lock on committed turns while the loaded front
+  // tyre is still below peak slip. Leave taps and countersteer alone.
+  const loaded = wheels[input > 0 ? 0 : 1];
+  if (brake > 0 && loaded.grounded && input * loaded.steerAngleRad >= 0) {
+    const spare = 1 - smoothstep(0.048, 0.095, Math.abs(loaded.contactSlipRad ?? loaded.slipAngleRad));
+    angle *= 1 + 0.05 * smoothstep(0, 0.45, brake) * spare * smoothstep(0.45, 0.95, Math.abs(input)) * smoothstep(10, 23, forward);
   }
   return angle;
 }

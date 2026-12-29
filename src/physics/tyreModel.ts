@@ -242,7 +242,10 @@ export function evaluateTyre(state: TyreState, input: TyreInput): TyreOutput {
   const peakY = LAT_AXIS * effectiveMu * normalLoadN;
   // Combined-slip weighting functions Gx(alpha), Gy(kappa) before ellipse projection.
   const lateralDemand = magicFormula(xLat, C_lat, E_lat);
-  const lateralSlope = 8.5 * Math.cos(Math.atan(4 * alphaWithCamber));
+  // cos(atan(x)) = 1 / sqrt(1 + x²). Fold the nested weights into
+  // squared ratios so the contact solver only needs square roots.
+  const angleSq = alphaWithCamber * alphaWithCamber;
+  const lateralSlopeSq = 8.5 ** 2 / (1 + 16 * angleSq);
   const brakeSpeed = (input.brakeDelta ?? 0) * tyreRadiusM;
   const reactionSpeed = input.wheelInertia ? dt * tyreRadiusM ** 2 / input.wheelInertia : 0;
   const freeSlip = (applyBrake(vWheel, brakeSpeed) - wheelLinearVelLong) / vRef;
@@ -260,10 +263,11 @@ export function evaluateTyre(state: TyreState, input: TyreInput): TyreOutput {
   let latForceN = 0;
   let lockedSlide = 0;
   for (let iteration = 0; iteration < 16; iteration++) {
-    const longitudinalSlope = 6 * Math.cos(Math.atan(8 * kappa));
-    const fx = magicFormula(B_long * kappa, C_long, E_long) * Math.cos(Math.atan(longitudinalSlope * alphaWithCamber));
-    const fy = lateralDemand * Math.cos(Math.atan(lateralSlope * kappa));
-    const scale = 1 / Math.max(1, Math.hypot(fx, fy));
+    const slipSq = kappa * kappa;
+    const fx = magicFormula(B_long * kappa, C_long, E_long) / Math.sqrt(1 + 36 * angleSq / (1 + 64 * slipSq));
+    const fy = lateralDemand / Math.sqrt(1 + lateralSlopeSq * slipSq);
+    const normSq = fx * fx + fy * fy;
+    const scale = normSq > 1 ? 1 / Math.sqrt(normSq) : 1;
     longForceN = peakX * fx * scale;
     latForceN = peakY * fy * scale;
 

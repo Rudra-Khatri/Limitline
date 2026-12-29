@@ -82,7 +82,7 @@
 .cam-row input::-moz-range-thumb { background: white; width: 12px; height: 15px; border-radius: 2px; }
 .cam-panel footer { background: #070f1fa8; }
 .cam-panel footer button { flex: 1; }
-#cam-apply { background: var(--interface-accent); color: #12201d; }
+#cam-apply { background: var(--interface-accent); color: #ffffff; }
 .cam-hint {
   position: absolute;
   bottom: max(14px, env(safe-area-inset-bottom));

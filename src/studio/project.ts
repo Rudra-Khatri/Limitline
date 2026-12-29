@@ -2,17 +2,18 @@ import { pavementConflict } from './clearance';
 import { storage } from '../core/storage';
 import type { CircuitInfo, RaceEvent } from '../sim/raceEvents';
 import { TrackSpline, type KerbZone, type PitLaneSpec, type TrackControlPoint } from '../track/trackSpline';
-import { createMappedCircuit, mappedCircuitRoad, MAPPED_CIRCUITS, type MappedCircuitId } from '../track/mappedCircuits';
-import { parallelPitDefaults, buildParallelPit, editVenuePit, NO_STUDIO_PIT, studioPitIssue, type StudioPit } from './pitLane';
+import { createMappedCircuit, mappedCircuitRoad, CIRCUIT_CATALOG, type MappedCircuitId } from '../track/mappedCircuits';
+import { parallelPitDefaults, buildParallelPit, buildParametricPit, editVenuePit, NO_STUDIO_PIT, studioPitIssue, type StudioPit } from './pitLane';
 import type { SceneryTransform } from './placement';
 import { authoredKerbZones, type StudioKerb } from '../track/kerbs';
+import type { StudioLine } from '../track/trackLines';
 import type { GrassPaint } from './grassBrush';
 import { editPitPath, hasPitDisplacement, type PitPath } from './pitRoute';
 import type { StudioReference } from './reference';
 import type { StudioForest } from '../track/forest';
 
 export const WORLD_LIMIT = 4000;
-export const MAX_POINTS = 180;
+export const MAX_POINTS = 1200;
 export const MAX_PROPS = 350;
 export const MAX_ASSET_BYTES = 80 * 1024 * 1024;
 export const studioId = () => crypto.randomUUID?.() ?? Array.from(crypto.getRandomValues(new Uint32Array(4)),
@@ -41,6 +42,7 @@ export interface StudioProject {
   pit?: StudioPit | null;
   venueScenery?: Record<string, SceneryTransform | null>;
   kerbs?: StudioKerb[];
+  lines?: StudioLine[];
   grass?: GrassPaint;
   reference?: StudioReference;
   forest?: StudioForest;
@@ -95,7 +97,7 @@ export function createProject(template: StudioTemplate = 'club'): StudioProject 
 }
 
 export function createVenueProject(source: MappedCircuitId): StudioProject {
-  const venue = MAPPED_CIRCUITS.find(circuit => circuit.id === source)!;
+  const venue = CIRCUIT_CATALOG.find(circuit => circuit.id === source)!;
   return { id: studioId(), name: `${venue.shortName} edit`, points: mappedCircuitRoad(source), props: [], source };
 }
 
@@ -118,19 +120,67 @@ export function buildStudioTrack(project: StudioProject, onPitPath?: (path: PitP
     onPitPath?.(base.path);
     return draft?.points ? editPitPath(road, base, draft.points, draft.route === 'parallel') : base;
   };
+  const buildStudioPit = (road: TrackSpline, p: NonNullable<StudioProject['pit']>): PitLaneSpec => {
+    const hasParametric =
+      p.entryT !== undefined && p.exitT !== undefined &&
+      p.lateralOffset !== undefined && p.pitWidth !== undefined;
+    if (!hasParametric && (p.entryBefore + p.exitAfter > road.totalLength || Math.min(p.entryBefore,p.exitAfter)<75)) {
+      return buildParametricPit(road, {...p, entryT: 1-p.entryBefore/road.totalLength, exitT: p.exitAfter/road.totalLength,
+        lateralOffset: p.lateralOffset ?? road.samples[0].halfWidth + p.gap + p.width/2, pitWidth: p.width});
+    }
+    if (hasParametric && (p.entryT! < p.exitT! || p.lateralOffset! < 0)) {
+      return buildParametricPit(road, {
+        entryT: p.entryT!,
+        exitT: p.exitT!,
+        lateralOffset: p.lateralOffset!,
+        pitWidth: p.pitWidth!,
+        speedKmh: p.speedKmh,
+        boxSpacing: p.boxSpacing,
+        servicePosition: p.servicePosition,
+        garageStyle: p.garageStyle,
+        garageDepth: p.garageDepth,
+        joinStyle: p.joinStyle,
+      });
+    }
+    return buildParallelPit(road, p);
+  };
   if (project.source) {
     const track = createMappedCircuit(project.source, project.points, (road, original) => {
       if (draft === null) return editPath(road, NO_STUDIO_PIT);
       if (!draft) return editPath(road, original);
-      const base = draft.route === 'venue' ? editVenuePit(original, draft) : buildParallelPit(road, draft);
+      const base = draft.route === 'venue' ? editVenuePit(original, draft) : buildStudioPit(road, draft);
       return editPath(road, base);
     });
     if (project.kerbs) track.setEditedKerbs(authoredKerbZones(project.kerbs, track.totalLength));
     return track;
   }
   const road = new TrackSpline(project.points, [], NO_STUDIO_PIT, 24, undefined, {}, false, true);
-  const pit = editPath(road, draft?.route === 'parallel' ? buildParallelPit(road, draft) : NO_STUDIO_PIT);
+  const pit = editPath(road, draft?.route === 'parallel' ? buildStudioPit(road, draft) : NO_STUDIO_PIT);
   const track = pit.path ? new TrackSpline(project.points, [], pit, 24, undefined, {}, false, true) : road;
+  // Fan out toward the outside of the turn. A raised cosine keeps the
+  // approach and exit tangential, including bends across the lap seam.
+  const { samples, totalLength } = track;
+  const step = totalLength / samples.length;
+  for (const side of [-1,1]) {
+    const paved = side < 0 ? 'pavedLeft' : 'pavedRight';
+    const runoff = side < 0 ? 'runoffLeft' : 'runoffRight';
+    const gravel = side < 0 ? 'gravelLeft' : 'gravelRight';
+    const widths = new Float32Array(samples.length);
+    for (const [i,s] of samples.entries()) {
+      const strength = Math.min(1, Math.max(0, (-side * (s.cornerCurvature ?? 0) - 0.002) / 0.013));
+      if (!strength) continue;
+      const reach = Math.min(85, totalLength * 0.4);
+      for (let j = -Math.floor(reach/step); j*step <= reach; j++) {
+        const k = (i+j+samples.length) % samples.length;
+        widths[k] = Math.max(widths[k], strength * (1 + Math.cos(Math.PI*j*step/reach)) / 2);
+      }
+    }
+    samples.forEach((s,i) => {
+      if (s[paved] !== undefined) return;
+      const base = Math.min(3.2, s[runoff]-0.25);
+      s[paved] = s[gravel] ? base : base + (s[runoff] - base - 0.45) * widths[i];
+    });
+  }
   if (project.kerbs) {
     track.setEditedKerbs(authoredKerbZones(project.kerbs, track.totalLength));
     return track;
@@ -146,20 +196,24 @@ export function buildStudioTrack(project: StudioProject, onPitPath?: (path: PitP
     if (side && !active) active = { startS: sample.s, endS: track.totalLength, side };
   }
   if (active) kerbs.push(active);
-  for (const { startS, endS, side } of kerbs) {
-    for (let i = Math.ceil(startS / track.totalLength * track.samples.length); i < track.samples.length; i++) {
-      const sample = track.samples[i];
-      if (sample.s >= endS) break;
-      sample[side === 'left' ? 'kerbLeft' : 'kerbRight'] = true;
-    }
-  }
-  track.kerbZones.push(...kerbs);
+  track.setEditedKerbs(kerbs);
   return track;
 }
 
 export function editableKerbs(track: TrackSpline): StudioKerb[] {
   return track.kerbZones.map((zone, index) => ({ id: `default-${index}`, start: zone.startS / track.totalLength,
-    span: (zone.endS - zone.startS) / track.totalLength, side: zone.side, width: 1.25, profile: 'bevel', paint: 'red', stripe: 2.2 }));
+    span: (zone.endS - zone.startS) / track.totalLength, side: zone.side, gravelWidth:zone.gravelWidth, width: zone.width ?? track.kerbWidth, profile: zone.profile ?? 'bevel', paint: zone.paint ?? 'red', stripe: zone.stripe ?? 2.2 }));
+}
+
+// Reject oversized control polygons before allocating metre-spaced road samples.
+export function withinLengthLimit(points: TrackControlPoint[]) {
+  let length = 0;
+  for (let i = 0; i < points.length; i++) {
+    const a = points[i], b = points[(i + 1) % points.length];
+    length += Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+    if (length > 14000) return false;
+  }
+  return true;
 }
 
 export function validateLayout(project: StudioProject, track?: TrackSpline) {
@@ -172,6 +226,7 @@ export function validateLayout(project: StudioProject, track?: TrackSpline) {
       return { issue: `Separate adjacent road points by at least ${minimum} m.`, blocked: true, position: p };
     }
   }
+  if (!withinLengthLimit(points)) return { issue: 'Shorten the circuit to 14 km or less.', blocked: true };
   if (!track) return { issue: 'Extend the circuit to at least 240 m.' };
   if (track.totalLength > 14000) return { issue: 'Shorten the circuit to 14 km or less.', blocked: true };
   const overlap = pavementConflict(track);
@@ -193,7 +248,7 @@ export function trackIssue(project: StudioProject, track?: TrackSpline): string 
 }
 
 export function studioRaceEvent(base: RaceEvent, project: StudioProject, assets: StudioAsset[], track: TrackSpline): RaceEvent {
-  const venue = MAPPED_CIRCUITS.find(circuit => circuit.id === project.source);
+  const venue = CIRCUIT_CATALOG.find(circuit => circuit.id === project.source);
   const circuit: CircuitInfo = {
     id: `studio-${project.id}`, name: project.name, shortName: project.name, country: 'Track Editor',
     description: 'Custom playtest', pitLimitKmh: Math.round(track.pitLane.speedLimitMs * 3.6), lengthM: track.totalLength,

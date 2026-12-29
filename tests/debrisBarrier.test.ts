@@ -110,5 +110,15 @@ describe('Modular FIA debris barrier asset and builder', () => {
     // On a tight hairpin (curvature > 0.02), bays split shorter (~2.2 m instead of 4.0 m).
     const hairpin = buildDebrisBarrierGroup([{ points: makeStraightRun(3, true, 0.04) }])!;
     expect((hairpin.getObjectByName('Debris barrier concrete') as InstancedMesh).count).toBeGreaterThanOrEqual(5);
+
+    // Life-sized FIA 3502-2018 DF350 height (~4.62 m total) and shadow casting on wire fencing & top cables.
+    const wire = hairpin.getObjectByName('FIA debris catch fencing') as InstancedMesh;
+    const wireWin = hairpin.getObjectByName('FIA debris catch fencing (windowed)') as InstancedMesh;
+    const rail = hairpin.getObjectByName('Catch fence top rail') as InstancedMesh;
+    expect(wire.castShadow).toBe(true);
+    expect(wireWin.castShadow).toBe(true);
+    expect(rail.castShadow).toBe(true);
+    wire.geometry.computeBoundingBox();
+    expect(wire.geometry.boundingBox!.max.y).toBeCloseTo(4.62, 2);
   });
 });

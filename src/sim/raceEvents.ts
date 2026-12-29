@@ -6,7 +6,7 @@ import {
 } from '../physics/vehicleConfig';
 import { GT_ROSTER, type GtModel } from '../physics/gtRoster';
 import type { ClubScenery } from '../track/trackBuilder';
-import { DISTRICT_CIRCUITS, MAPPED_CIRCUITS } from '../track/mappedCircuits';
+import { CIRCUIT_CATALOG } from '../track/mappedCircuits';
 import type { CircuitLandscapeProfile } from '../track/spaTerrain';
 import type { TrackSpline } from '../track/trackSpline';
 import type { StudioAsset, StudioProject } from '../studio/project';
@@ -36,7 +36,7 @@ export interface RaceEvent {
 
 export const DEFAULT_RACE_EVENT = {
   id: 'red-bull-ring-gt',
-  circuit: MAPPED_CIRCUITS[0],
+  circuit: CIRCUIT_CATALOG[0],
   car: GT_R_SPEC,
   defaultSetup: DEFAULT_GT_R_SETUP,
 } satisfies RaceEvent;
@@ -47,7 +47,7 @@ const VEHICLES: readonly [string, VehiclePhysicalSpec, VehicleSetup, GtModel?][]
 ];
 
 export const RACE_EVENTS: readonly RaceEvent[] = VEHICLES.flatMap(([suffix, car, defaultSetup, model]) =>
-  [...MAPPED_CIRCUITS, ...DISTRICT_CIRCUITS].map(circuit => ({ id: `${circuit.id}-${suffix}`, circuit, car, defaultSetup, model })));
+  CIRCUIT_CATALOG.map(circuit => ({ id: `${circuit.id}-${suffix}`, circuit, car, defaultSetup, model })));
 
 export function eventFor(circuitId: string, vehicleId: VehiclePhysicalSpec['id']): RaceEvent | undefined {
   return RACE_EVENTS.find(event => event.circuit.id === circuitId && event.car.id === vehicleId);

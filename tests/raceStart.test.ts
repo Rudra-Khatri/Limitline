@@ -27,7 +27,7 @@ it.each([0.96, 1.08].map(skill => ({ spec: GT_R_SPEC, skill })))(
   const lanes = new Set<number>();
   for (let step = -220; step < 18 * 300; step++) {
     for (const [slot, car] of cars.entries()) {
-      const controls = drivers[slot].computeInputs(car, track, cars, PHYSICS_DT, 0, step * PHYSICS_DT);
+      const controls = drivers[slot].computeRaceInputs(car, track, cars, PHYSICS_DT, 0, step * PHYSICS_DT);
       car.step(controls, ground, { wetness: 0, slipstreamFactor: 0 });
       if (car.telemetry.trackS > 250 && car.telemetry.trackS < 260 && Math.abs(car.telemetry.trackOffset) > 1.2) {
         lanes.add(Math.sign(car.telemetry.trackOffset));

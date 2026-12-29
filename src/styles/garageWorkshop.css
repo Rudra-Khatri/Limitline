@@ -109,7 +109,7 @@
   font-size: clamp(10px, .9vw, 13px);
   letter-spacing: .055em;
 }
-.workshop-tabs .btn[aria-pressed="true"] { color: #101c2a; background: var(--interface-accent); }
+.workshop-tabs .btn[aria-pressed="true"] { color: #ffffff; background: var(--interface-accent); }
 .workshop-tabs .btn:not([aria-pressed="true"]):hover { background: #364f7c; }
 
 .workshop-sections {

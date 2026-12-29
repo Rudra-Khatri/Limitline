@@ -115,6 +115,16 @@ export class DetailedVehicleVisual {
     this.importedCar.setLivery(livery, team, onFitted);
   }
 
+  public waitForLivery(): Promise<void> {
+    return this.importedCar.waitForLivery?.() ?? Promise.resolve();
+  }
+
+  public viewDistance = Infinity;
+
+  public selectDetail(distance: number, full: boolean) {
+    this.importedCar.selectDetail?.(distance, full);
+  }
+
   public updateFromTelemetry(
     telemetry: VehicleTelemetry,
     dt: number,

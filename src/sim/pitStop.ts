@@ -29,6 +29,23 @@ export class PitStop {
   public station?: number;
   public boxOffsetError = 0;
   private elapsed = 0;
+  private docking = 0;
+
+  // Ease the last metre onto the actual painted mark. Constrain only planar
+  // motion so suspension, tyre state, damage and fuel survive the stop.
+  private settle(car: VehiclePhysics, track: TrackSpline, fraction: number) {
+    const mark = track.getPitBoxPose(this.team);
+    const p = car.position, q = car.orientation;
+    p.x += (mark.position.x-p.x)*fraction;
+    p.z += (mark.position.z-p.z)*fraction;
+    const yaw = Math.atan2(2*(q.w*q.y+q.x*q.z),1-2*(q.y*q.y+q.x*q.x));
+    const delta = mark.yaw-yaw;
+    const half = Math.atan2(Math.sin(delta), Math.cos(delta))*fraction*0.5;
+    const c = Math.cos(half), s = Math.sin(half);
+    const {x,y,z,w} = q;
+    q.x = c*x+s*z; q.y = c*y+s*w; q.z = c*z-s*x; q.w = c*w-s*y;
+    car.velocity.x = car.velocity.z = car.angularVelocity.y = 0;
+  }
   private penaltyAtStop = 0;
   public repairSeconds = 0;
   private stalledFor = 0;
@@ -68,7 +85,7 @@ export class PitStop {
       quatRotateVec3(this.wheelProbe, t.orientation, vec3(-halfTrack - halfTyre, 0, axle));
       const wheel = track.getPitLocation(t.position.x + this.wheelProbe.x, t.position.z + this.wheelProbe.z);
       if (wheel && wheel.s >= from && wheel.s < to &&
-          wheel.offset < PIT_BLEND_LINE_OFFSET - PIT_BLEND_LINE_HALF_WIDTH) return true;
+          track.pitSide * wheel.offset < PIT_BLEND_LINE_OFFSET - PIT_BLEND_LINE_HALF_WIDTH) return true;
     }
     return false;
   }
@@ -83,7 +100,7 @@ export class PitStop {
       const loc = track.getPitLocation(t.position.x, t.position.z);
       if (!loc) return false;
       const gap = loc.s - box;
-      return loc.offset < boxOffset - 1.7 && gap < 19 && gap > -(9 + t.speedMs * 1.35);
+      return track.pitSide * loc.offset < boxOffset - 1.7 && gap < 19 && gap > -(9 + t.speedMs * 1.35);
     });
   }
 
@@ -127,7 +144,7 @@ export class PitStop {
         t.position.y - car.restCgHeight).surface === 'pitlane';
       this.station = onLane ? loc.s : undefined;
       if (loc && (onLane || priorStation !== undefined) && loc.s >= speedEnd - 3 && loc.s < mergeS + 3 &&
-          loc.offset < 0 && !this.reportedExitLine && this.crossedExitLine(car, track, speedEnd, mergeS)) {
+          track.pitSide * loc.offset < 0 && !this.reportedExitLine && this.crossedExitLine(car, track, speedEnd, mergeS)) {
         this.exitLineCut = this.reportedExitLine = true;
       }
       if (!onLane && (!loc || loc.s < speedEnd - 20 || loc.s > mergeS + 15)) this.reportedExitLine = false;
@@ -135,7 +152,7 @@ export class PitStop {
     if (this.phase === 'idle') return;
     if (this.phase === 'requested') {
       if (this.missedEntry) {
-        if (t.trackS > track.pitLane.entryS - 20 || t.trackS < track.pitLane.exitS + 60) return;
+        if (track.inPitSpan(t.trackS, 60)) return;
         this.missedEntry = false;
       }
       const station = loc && loc.s >= 12 && loc.s <= speedStart + 8 && loc.s < boxS - 42
@@ -144,11 +161,13 @@ export class PitStop {
       const foundLane = loc && heading !== undefined && heading > 0.5 && t.gear >= 0 &&
         Math.abs(loc.offset) < (track.pitLane.halfWidth ?? 3.6) &&
         track.queryGround(t.position.x, t.position.z, t.trackS).surface === 'pitlane';
-      const entry = ai && t.trackS >= track.pitLane.entryS + 6 && t.trackS < track.pitLane.entryS + 30
+      const pastEntry = forwardDistance(track.pitLane.entryS, t.trackS, track.totalLength);
+      const entry = ai && pastEntry >= 6 && pastEntry < 30
         ? track.getSampleAtS(t.trackS) : undefined;
       const aiEntry = entry && t.wheels.some(wheel => wheel.grounded) &&
         entry.tangent.x * this.forward.x + entry.tangent.z * this.forward.z > 0.55;
       if (!foundLane && !aiEntry) return;
+      this.docking = 0;
       this.phase = 'approach';
       this.stalledFor = this.trafficTimer = 0;
       if (ai) car.releasePitLimiter();
@@ -156,6 +175,7 @@ export class PitStop {
 
     this.wait = undefined;
     if (this.phase === 'service') {
+      if (ai) this.settle(car,track,1);
       if (this.serviceProgress < 1) {
         this.elapsed += dt;
         this.serviceProgress = clamp((this.elapsed - this.penaltyAtStop) / (SERVICE_SECONDS + this.repairSeconds), 0, 1);
@@ -196,7 +216,7 @@ export class PitStop {
       return;
     }
     if ((!ai && approaching && this.station === undefined) ||
-        (!loc && t.trackS < track.pitLane.entryS && t.trackS > track.pitLane.exitS + 10) ||
+        (!loc && !track.inPitSpan(t.trackS, 10)) ||
         (approaching && s > boxS + 6)) {
       this.phase = approaching ? 'requested' : 'idle';
       this.missedEntry = approaching;
@@ -204,15 +224,27 @@ export class PitStop {
       return;
     }
 
-    const boxOffset = track.pitLane.boxOffset ?? PIT_BOX_OFFSET;
+    const boxOffset = track.pitSide * (track.pitLane.boxOffset ?? PIT_BOX_OFFSET);
     this.boxOffsetError = (loc?.offset ?? 0) - boxOffset;
     const stopS = boxOccupied && approaching ? boxS - 9 : boxS;
     const remaining = stopS - s;
     const boxYaw = track.getPitStation(boxS)!.yaw;
     const aligned = -Math.sin(boxYaw) * this.forward.x - Math.cos(boxYaw) * this.forward.z > 0.98;
-    if (!boxOccupied && approaching && loc && Math.abs(remaining) < (ai ? 1.6 : 0.95) &&
-        Math.abs(this.boxOffsetError) < (ai ? 0.9 : 0.64) && t.speedMs < (ai ? 0.85 : 0.38) &&
-        (ai || aligned && t.gear >= 0 && t.wheels.every(wheel => wheel.grounded))) {
+    let docked = false;
+    if (ai && approaching && !boxOccupied && loc &&
+        (this.docking > 0 || (Math.abs(remaining) < 1.6 && Math.abs(this.boxOffsetError) < 0.9 && t.speedMs < 1.65))) {
+      const prior = this.docking;
+      this.docking = Math.min(1,prior+dt/1.12);
+      this.settle(car,track,1-((1-this.docking)/(1-prior))**2);
+      if (this.docking < 1) return HOLD;
+      this.docking = 0;
+      docked = true;
+      this.station = boxS;
+      this.boxOffsetError = 0;
+    } else if (ai) this.docking = 0;
+    if (docked || (!ai && !boxOccupied && approaching && loc && Math.abs(remaining) < 0.95 &&
+        Math.abs(this.boxOffsetError) < 0.64 && t.speedMs < 0.38 && aligned && t.gear >= 0 &&
+        t.wheels.every(wheel => wheel.grounded))) {
       this.phase = 'service';
       this.elapsed = this.serviceProgress = 0;
       this.penaltyAtStop = penalty;

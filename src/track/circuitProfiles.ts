@@ -262,39 +262,6 @@ const CIRCUIT_PROFILE_LIST: readonly CircuitProfile[] = [
     ],
   }),
 
-  // Monaco — flagship street/harbor reference matching both uploaded photos
-  profile('district-04', 'harbor-street', {
-    primaryBarrier: 'armco3',
-    cornerImpactSystem: 'tecpro',
-    impactColors: [0xc62328, 0xf2f0eb],
-    hairpinWrapColor: 0x202328,
-    sidewalk: { style: 'terracotta', widthM: 2.35, color: 0xbc6c55, curbColor: 0xd4cbbe },
-    retaining: { style: 'masonry', baseColor: 0xd0c6b4, copingColor: 0xe3dcd0 },
-    kerbs: { primary: 0xc82328, secondary: 0xf2f0ea, curvatureThreshold: 0.004 },
-    facadeStyle: 'monaco-riviera',
-    water: { deepColor: 0x124570, shallowColor: 0x1d6c94, sunTint: 0xe6f4ff },
-    streetMarks: { dashedCenter: true, drainGrates: true },
-    overheadGantries: 3,
-    streetLamps: true,
-    embankmentWallThresholdM: 0.2,
-    bannerPalette: [
-      { bg: '#0c5238', fg: '#e5c465', stripe: '#d4af37', label: 'MONTE-CARLO' },
-      { bg: '#f3f1eb', fg: '#16212c', stripe: '#c62328', label: 'MONACO GP' },
-      { bg: '#0e6d56', fg: '#f2f7f5', stripe: '#7ce3c6', label: 'PORT HERCULE' },
-      { bg: '#a61c24', fg: '#f6f3ed', stripe: '#f2f0ea', label: 'AUTOMOBILE CLUB' },
-      { bg: '#162235', fg: '#f3f4f6', stripe: '#d4af37', label: 'LIMITLINE' },
-    ],
-    // Fairmont Hairpin outer edge cushioned rubber wrap + Mirabeau/Ste-Devote/Rascasse TecPro
-    barrierOverrides: [
-      { startS: 232, endS: 282, side: -1, system: 'tecpro', catchFence: true },
-      { startS: 1166, endS: 1218, side: -1, system: 'tecpro', catchFence: true },
-      { startS: 1292, endS: 1344, side: 1, system: 'wrap', catchFence: true },
-      { startS: 1456, endS: 1506, side: -1, system: 'tecpro', catchFence: true },
-      { startS: 2132, endS: 2180, side: 1, system: 'tecpro', catchFence: true },
-      { startS: 2948, endS: 2996, side: -1, system: 'tecpro', catchFence: true },
-    ],
-  }),
-
   // All remaining 26 district circuits tailored to real-world visual identities
   profile('district-05', 'permanent', { // Suzuka
     primaryBarrier: 'armco3',

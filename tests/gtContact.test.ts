@@ -1,3 +1,4 @@
+import { gtCornerOverspeed } from '../src/physics/gtBrakeAssist';
 import { resolveCarPair } from '../src/physics/carCollision';
 import { trafficBrakeRisk } from '../src/sim/raceControl';
 import { gtContactPressure } from '../src/physics/contactMetrics';
@@ -519,4 +520,14 @@ it('makes a short GT brake tap gentler in a turn but keeps full braking availabl
   const straight = pedal(0);
   expect(straight).toBeGreaterThan(0.85);
   expect(pedal(1)).toBeLessThan(0.8 * straight);
+});
+
+it('holds power through an isolated kink but responds to sustained curvature and the braking zone', () => {
+  const kink = bend(s => s > 17 && s < 23 ? 0.009 : 0);
+  const corner = bend(s => s > 17 ? 0.009 : 0);
+  const hairpin = bend(s => s >= 70 ? 0.04 : 0);
+  expect(gtCornerOverspeed(kink.sampleAtS!, 0, 47, 0, 2)).toBe(0);
+  expect(gtCornerOverspeed(corner.sampleAtS!, 0, 47, 0, 2)).toBeGreaterThan(1);
+  expect(gtCornerOverspeed(hairpin.sampleAtS!, 0, 45, 0, 2)).toBe(0);
+  expect(gtCornerOverspeed(hairpin.sampleAtS!, 25, 45, 0, 2)).toBeGreaterThan(4);
 });

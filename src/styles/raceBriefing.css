@@ -1,10 +1,10 @@
 .race-flow:is([data-race-stage="tracks"], [data-race-stage="rules"]) {
-  --brief-muted: #c0d0e3;
-  --brief-line: #99b5d33d;
+  --brief-muted: #9fa8b6;
+  --brief-line: rgba(255, 255, 255, 0.14);
   height: 100%;
   overflow: hidden;
-  background: radial-gradient(ellipse at 82% 2%, #284965, transparent 69%),
-    linear-gradient(152deg, #1b2a3c, #0e1828 64%, #172338);
+  background: radial-gradient(ellipse at 82% 2%, rgba(255, 255, 255, 0.08), transparent 65%),
+    linear-gradient(152deg, #17191f, #0b0d11 64%, #11141a);
 }
 
 .race-flow:is([data-race-stage="tracks"], [data-race-stage="rules"]) .race-shell {
@@ -42,11 +42,11 @@
 .race-flow:is([data-race-stage="tracks"], [data-race-stage="rules"]) :is(.race-head, .race-footer) .btn:hover { background: #41658d; }
 .race-flow:is([data-race-stage="tracks"], [data-race-stage="rules"]) .race-footer .crimson {
   background: var(--interface-accent);
-  border-color: #8ba851;
-  color: #162238;
+  border-color: #a81a20;
+  color: #ffffff;
 }
 
-.race-flow:is([data-race-stage="tracks"], [data-race-stage="rules"]) .race-footer .crimson:hover { background: #e2ffa6; }
+.race-flow:is([data-race-stage="tracks"], [data-race-stage="rules"]) .race-footer .crimson:hover { background: #f03840; }
 .race-flow:is([data-race-stage="tracks"], [data-race-stage="rules"]) svg { width: 17px; height: 17px; flex: none; }
 .race-flow:is([data-race-stage="tracks"], [data-race-stage="rules"]) .race-progress { margin-left: auto; gap: 3px; }
 .race-flow:is([data-race-stage="tracks"], [data-race-stage="rules"]) .race-progress span {
@@ -57,8 +57,8 @@
   text-transform: uppercase;
 }
 .race-flow:is([data-race-stage="tracks"], [data-race-stage="rules"]) .race-progress [aria-current] {
-  color: var(--interface-accent);
-  background: #38514f;
+  color: #ffffff;
+  background: #232730;
   box-shadow: inset 0 -2px var(--interface-accent);
 }
 
@@ -262,8 +262,8 @@
 .setup-controls .setup-competition { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .setup-competition button { align-self: stretch; border: 0; font-weight: 700; font-size: 11px; }
 .setup-competition button[aria-pressed="true"], .setup-weather-choices button[aria-pressed="true"], .setup-difficulty button[aria-pressed="true"] {
-  color: var(--interface-accent);
-  background: #354f51;
+  color: #ffffff;
+  background: #2a2124;
   box-shadow: inset 0 -3px var(--interface-accent);
 }
 .setup-weather-choices.setup-drives button { min-height: 44px; font-size: 18px; }

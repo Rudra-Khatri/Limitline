@@ -18,11 +18,11 @@ self.addEventListener('fetch', event => {
       <title>Limitline</title>
       <style>
         body { min-height: 100svh; margin: 0; display: grid; place-items: center; text-align: center;
-          background: #111614; color: #f0f4ed; font: 1rem system-ui, sans-serif; }
+          background: #0a0b0e; color: #f4f6f9; font: 1rem system-ui, sans-serif; }
         main { padding: 24px; }
         h1 { font-style: italic; }
-        a { display: inline-block; padding: .85rem 1.3rem; background: #c8fb68; color: #111614;
-          border-radius: .25rem; font-weight: 700; text-decoration: none; }
+        a { display: inline-block; padding: .85rem 1.3rem; background: #e02830; color: #ffffff;
+          border-radius: 2px; font-weight: 700; text-decoration: none; letter-spacing: .04em; text-transform: uppercase; }
       </style>
       <main><h1>LIMITLINE</h1><p>Connect to the internet to load the game.</p><a href="">Try again</a></main>
     </html>`, { status: 503, headers: { 'Content-Type': 'text/html; charset=utf-8' } })));

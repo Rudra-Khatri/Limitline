@@ -1,10 +1,11 @@
+import { SurfaceEvolution } from './surfaceEvolution';
 import { wheelSurface } from './wheelSurface';
 import { clamp, smoothstep, vec3 } from '../core/math';
 import type { SurfaceType, Vec3 } from '../core/types';
 import type { GroundSample } from '../physics/vehiclePhysics';
 import { TrackWalls } from './trackWalls';
 import type { CircuitSurface } from './circuitSurface';
-import { KERB_WIDTH, kerbLift, type KerbSide, type KerbZone } from './kerbs';
+import { KERB_WIDTH, kerbRib, kerbSpacing, kerbRamp, kerbLift, kerbWidthAt, type KerbSide, type KerbZone } from './kerbs';
 export type { KerbZone } from './kerbs';
 
 // Small-scale paving unevenness below the resolution of the elevation
@@ -17,6 +18,12 @@ export function pavementReliefM(x: number, z: number): number {
     + 0.00055 * Math.sin(0.76 * x - 0.96 * z);
 }
 
+function interpolateApron(a: number | undefined, b: number | undefined, t: number) {
+  if (a === undefined && b === undefined) return;
+  const start = a ?? 3.2, end = b ?? 3.2;
+  return start + (end - start) * t;
+}
+
 export interface TrackControlPoint {
   x: number;
   y: number;
@@ -27,6 +34,8 @@ export interface TrackControlPoint {
   runoffRight: number;
   gravelLeft?: boolean;
   gravelRight?: boolean;
+  pavedLeft?: number;
+  pavedRight?: number;
 }
 
 export interface TrackSamplePoint {
@@ -45,6 +54,8 @@ export interface TrackSamplePoint {
   rightBarrier: number;
   gravelLeft: boolean;
   gravelRight: boolean;
+  pavedLeft?: number;
+  pavedRight?: number;
   kerbLeft: boolean;
   kerbRight: boolean;
   sector: 1 | 2 | 3;
@@ -57,7 +68,13 @@ export interface TrackSamplePoint {
 export interface PitLaneSpec {
   entryS: number;
   exitS: number;
-  lateralOffset: number; // + right or - left of main straight
+  /** Optional normalized [0, 1) main-track spline station for pit entry branching. */
+  entryT?: number;
+  /** Optional normalized [0, 1) main-track spline station for pit exit rejoining. */
+  exitT?: number;
+  lateralOffset: number; // + right or - left of main centerline (m)
+  /** Full fast-lane width (m); mirrors halfWidth * 2 when set parametrically. */
+  pitWidth?: number;
   speedLimitMs: number;
   path?: readonly Vec3[];
   halfWidth?: number;
@@ -71,7 +88,7 @@ export interface PitLaneSpec {
   retaining?: readonly (readonly [from: number, to: number, height: number])[];
   speedControl?: readonly [number, number]; // distance along the mapped lane
   mergeS?: number; // first point where the pit exit joins the GP road
-  wall?: { beforeFinish: number; afterFinish: number; shoulderM: number };
+  wall?: { centerS?: number; beforeFinish: number; afterFinish: number; shoulderM: number };
   garageBarrierOffset?: number; // GP offset of the perimeter barrier behind the garages
   tightRunoff?: readonly (readonly [from: number, to: number])[];
   joinStyle?: 'chevrons' | 'lines';
@@ -91,8 +108,6 @@ export const TRACK_SURFACE_LIFTS = {
   painted: 0.026,
   pitlane: 0.025,
   runoff: -0.01,
-  kerbInner: 0.036,
-  kerbOuter: 0.075,
 };
 
 interface PitLocation {
@@ -105,20 +120,18 @@ interface PitLocation {
   tangentZ: number;
 }
 
-/**
- * Evaluates a closed Catmull-Rom spline with centripetal-like tension=0.5.
- */
-function catmullRom(p0: number, p1: number, p2: number, p3: number, t: number): number {
-  const t2 = t * t;
-  const t3 = t2 * t;
-  return (
-    0.5 *
-    (2 * p1 +
-      (-p0 + p2) * t +
-      (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 +
-      (-p0 + 3 * p1 - 3 * p2 + p3) * t3)
-  );
+// Nonuniform Hermite tangents with alpha = 1/2. Share the spatial
+// knot intervals with width, banking and runoff on the same segment.
+export function centripetal(a: Vec3, b: Vec3, c: Vec3, d: Vec3) {
+  const knot = (p: Vec3, q: Vec3) => Math.max(1e-5, Math.sqrt(Math.hypot(p.x-q.x, p.y-q.y, p.z-q.z)));
+  const u = knot(a,b), v = knot(b,c), w = knot(c,d);
+  return (p: number, q: number, r: number, s: number, t: number) => {
+    const m = v * ((q-p)/u - (r-p)/(u+v)) + r-q;
+    const n = v * ((s-r)/w - (s-q)/(v+w)) + r-q;
+    return q + t * (m + t * (3*(r-q) - 2*m - n + t*(m+n-2*(r-q))));
+  };
 }
+
 
 export function samplePitPath(path: readonly Vec3[]): { points: Vec3[]; distances: number[]; knots: number[] } {
   const points: Vec3[] = [], distances: number[] = [], knots: number[] = [];
@@ -133,6 +146,7 @@ export function samplePitPath(path: readonly Vec3[]): { points: Vec3[]; distance
     const a = path[i], b = path[i + 1];
     const before = path[i - 1] ?? vec3(2 * a.x - b.x, 2 * a.y - b.y, 2 * a.z - b.z);
     const after = path[i + 2] ?? vec3(2 * b.x - a.x, 2 * b.y - a.y, 2 * b.z - a.z);
+    const catmullRom = centripetal(before, a, b, after);
     const steps = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 0.8));
     for (let step = 0; step < steps; step++) {
       const t = step / steps;
@@ -152,6 +166,8 @@ export class TrackSpline {
   public kerbWidth = KERB_WIDTH;
   public wideAprons = false;
   public apronWidth(sample: TrackSamplePoint, side:number) {
+    const width = side < 0 ? sample.pavedLeft : sample.pavedRight;
+    if (width !== undefined) return Math.min(width, Math.max(0,Math.abs(side < 0 ? sample.leftBarrier : sample.rightBarrier) - sample.halfWidth - 0.2));
     if (!this.wideAprons) return 3.2;
     const verge = side<0 ? sample.runoffLeft : sample.runoffRight;
     const available = (side<0 ? -sample.leftBarrier : sample.rightBarrier)-sample.halfWidth;
@@ -160,6 +176,7 @@ export class TrackSpline {
 
   public readonly samples: TrackSamplePoint[] = [];
   public readonly totalLength: number;
+  public readonly evolution: SurfaceEvolution;
   public readonly kerbZones: KerbZone[];
   private authoredKerbs?: Record<KerbSide, KerbZone[][]>;
 
@@ -179,14 +196,67 @@ export class TrackSpline {
     }
   }
 
+  public pitKerbGap(s: number, side: number): boolean {
+    if (side !== this.pitSide || !this.pitLength) return false;
+    const row = this.getSampleAtS(s);
+    return this.isPitRoadOpening(row.pos.x + row.right.x*side*row.halfWidth,
+      row.pos.z + row.right.z*side*row.halfWidth);
+  }
+
   private editedKerbAt(s: number, side: KerbSide): KerbZone | undefined {
     const cells = this.authoredKerbs?.[side];
     const zones = cells?.[Math.min(cells.length - 1, Math.floor(s / this.totalLength * cells.length))];
     for (let i = (zones?.length ?? 0) - 1; i >= 0; i--) {
       const zone = zones![i];
-      if (s >= zone.startS && s <= zone.endS) return zone;
+      if (s >= zone.startS && s <= zone.endS)
+        return this.pitKerbGap(s, side === 'left' ? -1 : 1) ? undefined : zone;
     }
   }
+  // Sparse two-metre cells index the very triangles used to render the splitter.
+  private splitter?: (x: number, z: number) => number;
+  setSplitterSurface(vertices: number[]) {
+    const cells = new Map<number, number[]>();
+    const key = (x: number, z: number) => x * 65536 + z;
+    for (let i=0; i<vertices.length; i+=9) {
+      const ax=vertices[i], az=vertices[i+2], bx=vertices[i+3], bz=vertices[i+5], cx=vertices[i+6], cz=vertices[i+8];
+      for (let x=Math.floor(Math.min(ax,bx,cx)/2); x<=Math.max(ax,bx,cx)/2; x++) {
+        for (let z=Math.floor(Math.min(az,bz,cz)/2); z<=Math.max(az,bz,cz)/2; z++) {
+          const id = key(x,z);
+          if (!cells.has(id)) cells.set(id, []);
+          cells.get(id)!.push(i);
+        }
+      }
+    }
+    this.splitter = !cells.size ? undefined : (x,z) => {
+      const entries = cells.get(key(Math.floor(x/2),Math.floor(z/2)));
+      let top = -Infinity;
+      if (entries) for (const i of entries) {
+        const ax=vertices[i], az=vertices[i+2], dx=x-ax, dz=z-az;
+        const ux=vertices[i+3]-ax, uz=vertices[i+5]-az, vx=vertices[i+6]-ax, vz=vertices[i+8]-az;
+        const det=ux*vz-uz*vx;
+        if (Math.abs(det)<1e-10) continue;
+        const u=(dx*vz-dz*vx)/det, v=(ux*dz-uz*dx)/det;
+        if (u>=0 && v>=0 && u+v<=1) top=Math.max(top,(1-u-v)*vertices[i+1]+u*vertices[i+4]+v*vertices[i+7]);
+      }
+      return top;
+    };
+  }
+
+  get pitSide(): 1 | -1 { return this.pitLane.lateralOffset < 0 ? -1 : 1; }
+
+  inPitSpan(s: number, pad = 0) {
+    const {entryS, exitS} = this.pitLane;
+    if (!Number.isFinite(entryS) || !Number.isFinite(exitS)) return false;
+    return entryS <= exitS
+      ? (s >= entryS-pad && s <= exitS+pad) || s+this.totalLength <= exitS+pad || s-this.totalLength >= entryS-pad
+      : s >= entryS-pad || s <= exitS+pad;
+  }
+
+  inPitWall(s: number) {
+    const wall = this.pitLane.wall;
+    return !!wall && wrapStation(s-(wall.centerS ?? 0)+wall.beforeFinish, this.totalLength) <= wall.beforeFinish+wall.afterFinish;
+  }
+
   public readonly pitLane: PitLaneSpec;
   public readonly walls: TrackWalls;
   public readonly sectorSplits: readonly [number, number];
@@ -200,7 +270,7 @@ export class TrackSpline {
     const clearOfPit = (x: number, y: number, z: number): boolean => {
       const pit = this.getPitLocation(x, z);
       if (!pit || Math.abs(pit.y - y) > 1.7) return true;
-      return pit.offset < -laneHalfWidth - 1.5 || pit.offset > this.getPitApronWidth(pit.s) + 1.5;
+      return this.pitSide * pit.offset < -laneHalfWidth - 1.5 || this.pitSide * pit.offset > this.getPitApronWidth(pit.s) + 1.5;
     };
     this.walls.setModelWalls(surface.walls.filter(({ start: a, end: b }) =>
       clearOfPit(a.x, a.y, a.z) && clearOfPit(b.x, b.y, b.z) &&
@@ -241,6 +311,8 @@ export class TrackSpline {
       runoffRight: number;
       gravelLeft: boolean;
       gravelRight: boolean;
+      pavedLeft?: number;
+      pavedRight?: number;
     }[] = [];
 
     for (let i = 0; i < n; i++) {
@@ -249,8 +321,11 @@ export class TrackSpline {
       const p2 = controlPoints[(i + 1) % n];
       const p3 = controlPoints[(i + 2) % n];
 
-      for (let j = 0; j < samplesPerSegment; j++) {
-        const t = j / samplesPerSegment;
+      const catmullRom = centripetal(p0, p1, p2, p3);
+      // Long hand-drawn spans need extra samples before arc-length resampling.
+      const steps = Math.max(samplesPerSegment, Math.min(640, Math.ceil(Math.hypot(p2.x-p1.x, p2.z-p1.z) / 1.5)));
+      for (let j = 0; j < steps; j++) {
+        const t = j / steps;
         const x = catmullRom(p0.x, p1.x, p2.x, p3.x, t);
         const y = catmullRom(p0.y, p1.y, p2.y, p3.y, t);
         const z = catmullRom(p0.z, p1.z, p2.z, p3.z, t);
@@ -263,8 +338,10 @@ export class TrackSpline {
           pos: vec3(x, y, z),
           width: studioWidths ? clamp(width, 6, 32) : clamp(width, 10, 20),
           bankingRad: (-bankingDeg * Math.PI) / 180,
-          runoffLeft: clamp(runoffLeft, 4, 45),
-          runoffRight: clamp(runoffRight, 4, 45),
+          runoffLeft: clamp(runoffLeft, 4, 150),
+          runoffRight: clamp(runoffRight, 4, 150),
+          pavedLeft: interpolateApron(p1.pavedLeft,p2.pavedLeft,smoothstep(0,1,t)),
+          pavedRight: interpolateApron(p1.pavedRight,p2.pavedRight,smoothstep(0,1,t)),
           gravelLeft: t < 0.5 ? Boolean(p1.gravelLeft) : Boolean(p2.gravelLeft),
           gravelRight: t < 0.5 ? Boolean(p1.gravelRight) : Boolean(p2.gravelRight),
         });
@@ -282,6 +359,7 @@ export class TrackSpline {
       arcLengths.push(accum);
     }
     this.totalLength = accum;
+    this.evolution = new SurfaceEvolution(accum);
     this.sectorSplits = sectorSplits ?? [accum * 0.34, accum * 0.68];
     const pitPath = pitLane.path;
     this.pitSamples = samplePitPath(pitPath ?? []);
@@ -321,6 +399,8 @@ export class TrackSpline {
         rightBarrier: 0,
         runoffLeft: a.runoffLeft + (b.runoffLeft - a.runoffLeft) * alpha,
         runoffRight: a.runoffRight + (b.runoffRight - a.runoffRight) * alpha,
+        pavedLeft: interpolateApron(a.pavedLeft,b.pavedLeft,alpha),
+        pavedRight: interpolateApron(a.pavedRight,b.pavedRight,alpha),
         gravelLeft: alpha < 0.5 ? a.gravelLeft : b.gravelLeft,
         gravelRight: alpha < 0.5 ? a.gravelRight : b.gravelRight,
         kerbLeft: false,
@@ -387,14 +467,23 @@ export class TrackSpline {
 
       const pitClearance = pitPath ? 0 : smoothstep(-18, 0, curr.s - this.pitLane.entryS)
         + (1 - smoothstep(0, 18, curr.s - this.pitLane.exitS));
+      const pitSide = this.pitLane.lateralOffset < 0 ? -1 : 1;
       curr.leftBarrier = -(curr.halfWidth + curr.runoffLeft);
-      curr.rightBarrier = Math.max(curr.halfWidth + curr.runoffRight,
-        (this.pitLane.lateralOffset + 5) * Math.min(1, pitClearance));
+      curr.rightBarrier = curr.halfWidth + curr.runoffRight;
+      if (!pitPath) {
+        const offset = (Math.abs(this.pitLane.lateralOffset) + 5) * Math.min(1, pitClearance);
+        if (pitSide > 0) curr.rightBarrier = Math.max(curr.rightBarrier, offset);
+        else curr.leftBarrier = -Math.max(-curr.leftBarrier, offset);
+      }
       if (pitLane.garageBarrierOffset && pitLane.wall) {
-        const s = curr.s > this.totalLength / 2 ? curr.s - this.totalLength : curr.s;
+        const s = wrapStation(curr.s - (pitLane.wall.centerS ?? 0) + this.totalLength/2, this.totalLength) - this.totalLength/2;
         const frontage = smoothstep(-pitLane.wall.beforeFinish - 35, -pitLane.wall.beforeFinish, s) *
           (1 - smoothstep(pitLane.wall.afterFinish, pitLane.wall.afterFinish + 35, s));
-        curr.rightBarrier += Math.max(0, pitLane.garageBarrierOffset - curr.rightBarrier) * frontage;
+        if (pitSide > 0) {
+          curr.rightBarrier += Math.max(0, pitLane.garageBarrierOffset - curr.rightBarrier) * frontage;
+        } else {
+          curr.leftBarrier -= Math.max(0, pitLane.garageBarrierOffset + curr.leftBarrier) * frontage;
+        }
       }
 
       // Sector assignment (roughly 1/3 each)
@@ -419,6 +508,9 @@ export class TrackSpline {
       list.push(i);
     }
 
+    if (this.pitLength > 0 && pitLane.garageBarrierOffset) {
+      this.flareBarrierAroundPitCorridor();
+    }
     this.fitInsideRunoff();
     this.computeRacingLineAndSpeedProfile();
     if (this.pitLength > 0) {
@@ -440,7 +532,68 @@ export class TrackSpline {
         };
       }
     }
+    if (kerbZones.length) this.setEditedKerbs(kerbZones);
     this.walls = new TrackWalls(this);
+  }
+
+  /**
+   * Ensures the outer perimeter barrier routes cleanly around the full pit lane,
+   * apron, and garage footprint when `garageBarrierOffset` is active, so barriers
+   * never cut across the pit entry taper, service lane, or pit exit merge.
+   */
+  private flareBarrierAroundPitCorridor(): void {
+    const pitSide = this.pitLane.lateralOffset < 0 ? -1 : 1;
+    const key = pitSide > 0 ? 'rightBarrier' : 'leftBarrier';
+    const n = this.samples.length;
+    const required = new Float32Array(n);
+    const step = 2.0;
+    const pad = 2.4;
+    for (let d = 0; d <= this.pitLength; d += step) {
+      const s = Math.min(d, this.pitLength);
+      const outer = pitSide * (this.getPitApronWidth(s) + this.getPitGarageDepth(s));
+      const inner = -pitSide * this.getPitLaneHalfWidth(s);
+      for (const edgeOffset of [outer, inner]) {
+        const station = this.getPitStation(s, edgeOffset);
+        if (!station) continue;
+        const { x, z } = station.position;
+        // Find nearest main-track sample within the pit corridor using the spatial grid.
+        const gx = Math.floor(x / this.gridCellSize);
+        const gz = Math.floor(z / this.gridCellSize);
+        let bestIdx = -1;
+        let bestD2 = Infinity;
+        for (let ox = -1; ox <= 1; ox++) {
+          for (let oz = -1; oz <= 1; oz++) {
+            const list = this.grid.get(`${gx + ox},${gz + oz}`);
+            if (!list) continue;
+            for (const idx of list) {
+              const p = this.samples[idx].pos;
+              const d2 = (x - p.x) ** 2 + (z - p.z) ** 2;
+              if (d2 < bestD2) { bestD2 = d2; bestIdx = idx; }
+            }
+          }
+        }
+        if (bestIdx < 0) continue;
+        const sample = this.samples[bestIdx];
+        const lat = pitSide * ((x - sample.pos.x) * sample.right.x + (z - sample.pos.z) * sample.right.z);
+        if (lat > sample.halfWidth + 0.25 && lat + pad > required[bestIdx]) {
+          required[bestIdx] = lat + pad;
+        }
+      }
+    }
+    // Smoothly flare into and out of the pit perimeter so corners stay clean and miter-safe.
+    for (let i = 0; i < n; i++) {
+      const target = required[i];
+      if (target <= 0) continue;
+      for (let off = -16; off <= 16; off++) {
+        const j = (i + off + n) % n;
+        const dist = Math.abs(off) * (this.totalLength / n);
+        const blend = 1 - smoothstep(0, 32, dist);
+        const cur = Math.abs(this.samples[j][key]);
+        const next = Math.max(cur, this.samples[j].halfWidth + this.samples[j][pitSide > 0 ? 'runoffRight' : 'runoffLeft'] +
+          Math.max(0, target - (this.samples[j].halfWidth + this.samples[j][pitSide > 0 ? 'runoffRight' : 'runoffLeft'])) * blend);
+        this.samples[j][key] = pitSide * next;
+      }
+    }
   }
 
   private fitInsideRunoff(): void {
@@ -527,15 +680,17 @@ export class TrackSpline {
     // Weight the apex toward the inside and the approach/exit toward the outside.
     let offsets = new Float32Array(m);
     let smoothed = new Float32Array(m);
-    const apexOffset = this.drivingLineSetup.apexOffsetFactor ?? 1;
+    const apexOffset = (this.drivingLineSetup.apexOffsetFactor ?? 1) ** 0.8;
     for (let i = 0; i < m; i++) {
       let apexCurvature = 0;
       let approachCurvature = 0;
       for (let k = -24; k <= 24; k++) {
         const curvature = this.samples[(i + k + m) % m].curvature;
-        const distance = Math.abs(k);
+        // Move the inside target a little past the geometric apex and
+        // give the approach more room to open the steering on exit.
+        const distance = Math.abs(k + 0.5);
         apexCurvature += curvature * Math.max(0, 1 - distance / 9);
-        approachCurvature += curvature * Math.max(0, 1 - Math.abs(distance - 18) / 7);
+        approachCurvature += curvature * Math.max(0, 1 - Math.abs(distance - 18) / 7) * (k > 0 ? 1.06 : 0.94);
       }
       const maxOffset = this.samples[i].halfWidth - 2;
       offsets[i] = clamp((apexCurvature - approachCurvature * 0.34) * 62 * apexOffset, -maxOffset, maxOffset);
@@ -563,10 +718,10 @@ export class TrackSpline {
       }
       this.samples[i].cornerCurvature = curvature;
       this.samples[i].cornerFactor = cornerSpeedFactor;
-      const lateralGrip = 1.72;
-      const aeroGrip = 0.0036;
+      const lateralGrip = 1.45;
+      const aeroGrip = 0.00155;
       const cornerSpeed = Math.sqrt(lateralGrip * 9.81 / Math.max(0.001, Math.abs(curvature) - aeroGrip));
-      speedLimit[i] = clamp(cornerSpeed * cornerSpeedFactor, 18 * cornerSpeedFactor, 96);
+      speedLimit[i] = clamp(cornerSpeed * (0.82 + 0.18 * cornerSpeedFactor), 15, 96);
     }
 
     // Backward pass to leave enough distance for braking into the next corner.
@@ -574,7 +729,7 @@ export class TrackSpline {
       for (let i = m - 1; i >= 0; i--) {
         const nextIdx = (i + 1) % m;
         const vNext = speedLimit[nextIdx];
-        const decelG = 1.75 + 0.028 * vNext;
+        const decelG = 1.12 + 0.006 * vNext;
         const vMaxBraking = Math.sqrt(vNext * vNext + 2 * decelG * 9.81 * ds);
         if (speedLimit[i] > vMaxBraking) {
           speedLimit[i] = vMaxBraking;
@@ -642,7 +797,11 @@ export class TrackSpline {
         a.normal.y + (b.normal.y - a.normal.y) * t,
         a.normal.z + (b.normal.z - a.normal.z) * t
       ),
-      sample: a,
+      sample: t === 0 || (a.halfWidth === b.halfWidth && a.bankingRad === b.bankingRad) ? a : {
+        ...a, width: a.width + (b.width - a.width) * t,
+        halfWidth: a.halfWidth + (b.halfWidth - a.halfWidth) * t,
+        bankingRad: a.bankingRad + (b.bankingRad - a.bankingRad) * t,
+      },
     };
   }
 
@@ -663,14 +822,10 @@ export class TrackSpline {
           ? TRACK_SURFACE_LIFTS.asphalt + (TRACK_SURFACE_LIFTS.pitlane - TRACK_SURFACE_LIFTS.asphalt) * sample.pitGradeBlend
           : TRACK_SURFACE_LIFTS.pitlane;
         break;
-      case 'kerb': {
-        if (this.authoredKerbs) break;
-        const { halfWidth } = this.getSampleAtS(sample.trackS);
-        const across = clamp((Math.abs(sample.trackOffset) - halfWidth - 0.01) / 1.24, 0, 1);
-        sample.groundY += TRACK_SURFACE_LIFTS.kerbInner
-          + (TRACK_SURFACE_LIFTS.kerbOuter - TRACK_SURFACE_LIFTS.kerbInner) * across;
+      case 'kerb':
+        // Macro height is part of groundY. The tyre footprint filters the ribs separately.
+        sample.groundY += sample.kerbBumpM + (sample.kerbSpacingM !== undefined ? TRACK_SURFACE_LIFTS.asphalt : 0);
         break;
-      }
       default:
         sample.groundY += TRACK_SURFACE_LIFTS.runoff;
     }
@@ -721,9 +876,13 @@ export class TrackSpline {
   }
 
   public isPitRoadOpening(x: number, z: number): boolean {
-    if (!this.pitLane.joinStyle) return false;
     const pit = this.getPitLocation(x, z);
-    return !!pit && this.isPitJoinZone(pit.s) && this.pitPavementEdge(pit) < 0.20;
+    if (!pit) return false;
+    const [entry,exit] = this.pitLane.speedControl ?? [this.pitLength*0.45,this.pitLength*0.55];
+    // Reserve the whole splitter, including its two raised kerbs, on mapped
+    // lanes as well as editor-built lanes. Leave clearance at the wide end.
+    const gap = this.pitPavementEdge(pit);
+    return gap < 0.2 || ((pit.s <= entry+2 || pit.s >= exit-2) && gap < 5.6);
   }
 
   public getPitGarageDepth(distance: number): number {
@@ -790,7 +949,7 @@ export class TrackSpline {
     const s = this.pitSampleDistances[bestSegment] + fraction * length;
     const offset = ((z - a.z) * dx - (x - a.x) * dz) / length;
     const distance = Math.sqrt(nearest);
-    const width = offset > 0 ? this.getPitApronWidth(s) : this.getPitLaneHalfWidth(s);
+    const width = this.pitSide * offset > 0 ? this.getPitApronWidth(s) : this.getPitLaneHalfWidth(s);
     if (distance > width + Math.max(PIT_SHOULDER_M, this.getPitGarageDepth(s))) return null;
     const nx = -dy * dx / (length * length), nz = -dy * dz / (length * length);
     const normalLength = Math.hypot(nx, 1, nz);
@@ -812,7 +971,7 @@ export class TrackSpline {
   }
 
   private pitPavementEdge(pit: PitLocation): number {
-    return pit.distance - (pit.offset > 0 ? this.getPitApronWidth(pit.s) : this.getPitLaneHalfWidth(pit.s));
+    return pit.distance - (this.pitSide * pit.offset > 0 ? this.getPitApronWidth(pit.s) : this.getPitLaneHalfWidth(pit.s));
   }
 
   public getPitStation(distance: number, offset = 0): { position: Vec3; yaw: number } | undefined {
@@ -837,6 +996,10 @@ export class TrackSpline {
         a.z + t * (b.z - a.z) + dx / tangentLength * offset),
       yaw: Math.atan2(-dx, -dz),
     };
+  }
+
+  public getPitBoxPose(team: number) {
+    return this.getPitStation(this.getPitBoxDistance(team), this.pitSide*(this.pitLane.boxOffset ?? PIT_BOX_OFFSET))!;
   }
 
   public getPitBoxDistance(team: number): number {
@@ -867,7 +1030,7 @@ export class TrackSpline {
     const wrappedHint = hintS !== undefined && Number.isFinite(hintS)
       ? wrapStation(hintS, this.totalLength) : undefined;
     const pitWasChecked = this.pitPath.length > 1 && (wrappedHint === undefined ||
-      this.usesModelSurface || wrappedHint >= this.pitLane.entryS - 50 || wrappedHint <= this.pitLane.exitS + 50);
+      this.usesModelSurface || this.inPitSpan(wrappedHint, 50));
     const nearbyPit = pitWasChecked ? this.getPitLocation(x, z) : null;
     // La Source puts two sections of GP road beside the pit exit. Choosing the
     // branch from the prior wheel's station can hold the uphill grade past the crest.
@@ -976,13 +1139,14 @@ export class TrackSpline {
     // Determine surface type, kerb sawtooth ripple, and rubbering
     let surface: SurfaceType = 'grass';
     let kerbBumpM = 0;
+    let kerbSpacingM: number | undefined;
     let onTrack = false;
     let trackRubbering = 0;
 
     // Pit lane strip runs alongside main straight on the right (+X)
-    const inPitRange = trackS >= this.pitLane.entryS || trackS <= this.pitLane.exitS;
+    const inPitRange = this.inPitSpan(trackS);
     const nearPit = this.pitLane.path && (this.usesModelSurface ||
-      trackS >= this.pitLane.entryS - 30 || trackS <= this.pitLane.exitS + 30);
+      this.inPitSpan(trackS, 30));
     const pit = nearPit ? (pitWasChecked ? nearbyPit : this.getPitLocation(x, z)) : null;
     const roadEdge = Math.abs(trackOffset) - hw;
     // At a grade-separated pit crossing, wheel height identifies the deck.
@@ -997,7 +1161,7 @@ export class TrackSpline {
     let pitBlend = 0;
 
     const pavedEdge = mappedPit ? this.pitPavementEdge(mappedPit) : pitDist - (this.pitLane.halfWidth ?? 3.6);
-    const garageDepth = mappedPit && mappedPit.offset > 0 ? this.getPitGarageDepth(mappedPit.s) : 0;
+    const garageDepth = mappedPit && this.pitSide * mappedPit.offset > 0 ? this.getPitGarageDepth(mappedPit.s) : 0;
     const onPitRoad = Boolean((mappedPit || inPitRange) && pavedEdge <= garageDepth);
     if (mappedPit) {
       const distanceToExit = this.pitLength - mappedPit.s;
@@ -1005,9 +1169,21 @@ export class TrackSpline {
       pitBlend = joinsGpGrade * smoothstep(0, 4, roadEdge) * (1 - smoothstep(0, PIT_SHOULDER_M, pavedEdge - garageDepth));
       groundY += (mappedPit.y - groundY) * pitBlend;
     }
+    const edgeDist = Math.abs(trackOffset) - hw;
+    const zone = edgeDist >= -1.51 && !onPitRoad ? this.editedKerbAt(trackS,trackOffset < 0 ? 'left' : 'right') : undefined;
+    const local = edgeDist - (zone?.offset ?? 0);
+    const width = zone?.width !== undefined ? kerbWidthAt(zone,(trackS-zone.startS)/Math.max(0.01,zone.endS-zone.startS)) : this.kerbWidth;
     if (onPitRoad) {
       surface = 'pitlane';
       onTrack = true;
+    } else if (zone && local >= 0 && local <= width) {
+      surface = 'kerb';
+      onTrack = true;
+      const across = local / width;
+      const gain = clamp(zone.heightScale ?? 1,0.2,2.5) * kerbRamp(zone,trackS);
+      groundY += kerbLift(zone.profile ?? 'bevel',across) * gain;
+      kerbSpacingM = zone.profile === 'flat' ? 0 : kerbSpacing(zone);
+      kerbBumpM = kerbRib(zone,trackS,across) * gain;
     } else if (Math.abs(trackOffset) <= hw) {
       onTrack = true;
       // White edge lines (0.18 m wide)
@@ -1015,29 +1191,12 @@ export class TrackSpline {
         surface = 'painted';
       } else {
         const distFromRacingLine = Math.abs(trackOffset - (s0.racingOffset + (sNext.racingOffset - s0.racingOffset) * t));
-        if (distFromRacingLine < 2.2) {
-          surface = 'rubbered';
-          trackRubbering = 1 - distFromRacingLine / 2.2;
-        } else {
-          surface = 'asphalt';
-        }
+        trackRubbering = this.evolution.grip(trackS, trackOffset, hw*2, Math.max(0,1-distFromRacingLine/2.2));
+        surface = trackRubbering > 0 ? 'rubbered' : 'asphalt';
       }
     } else {
-      const edgeDist = Math.abs(trackOffset) - hw;
-      const side = trackOffset < 0 ? 'left' : 'right';
-      const edited = this.editedKerbAt(trackS, side);
-      const sideKerb = this.authoredKerbs ? Boolean(edited) : side === 'left' ? station.kerbLeft : station.kerbRight;
-      if (edgeDist <= (edited?.width ?? this.kerbWidth) && sideKerb) {
-        surface = 'kerb';
-        onTrack = true;
-        const kerb0 = Number(trackOffset < 0 ? s0.kerbLeft : s0.kerbRight);
-        const kerb1 = Number(trackOffset < 0 ? sNext.kerbLeft : sNext.kerbRight);
-        const across = edgeDist / (edited?.width ?? this.kerbWidth);
-        if (edited) groundY += kerbLift(edited.profile ?? 'bevel', across);
-        const taper = smoothstep(0, 0.224, across) * (1 - smoothstep(0.76, 1, across));
-        const rumble = 0.009 + 0.003 * Math.sin(trackS * Math.PI);
-        kerbBumpM = taper * rumble * (edited ? edited.profile === 'flat' ? 0 : edited.profile === 'raised' ? 1.6 : 1 :
-          kerb0 + (kerb1 - kerb0) * t);
+      if (zone?.gravelWidth && local >= width && local < width + zone.gravelWidth) {
+        surface = 'gravel';
       } else if (edgeDist <= (1-t)*this.apronWidth(s0,trackOffset)+t*this.apronWidth(sNext,trackOffset)) {
         surface = 'concrete';
       } else if (trackOffset < 0 ? station.gravelLeft : station.gravelRight) {
@@ -1051,13 +1210,14 @@ export class TrackSpline {
     const rightOverlap = (trackOffset - rightBarrier) * rightLen + barrierClearanceM;
     let penetration = onPitRoad ? 0 : Math.max(0, leftOverlap, rightOverlap);
     let wallSide = penetration === 0 ? 0 : leftOverlap > rightOverlap ? 1 : -1;
+    const pitSide = this.pitLane.lateralOffset < 0 ? -1 : 1;
     const pitWall = this.pitLane.wall;
-    if (pitWall && (trackS >= this.totalLength - pitWall.beforeFinish || trackS <= pitWall.afterFinish)) {
-      const wallDist = trackOffset - hw - pitWall.shoulderM;
+    if (pitWall && (this.inPitWall(trackS))) {
+      const wallDist = pitSide * trackOffset - hw - pitWall.shoulderM;
       const wallOverlap = barrierClearanceM + 0.23 - Math.abs(wallDist);
       if (wallOverlap > penetration) {
         penetration = wallOverlap;
-        wallSide = wallDist >= 0 ? 1 : -1;
+        wallSide = pitSide * (wallDist >= 0 ? 1 : -1);
       }
     }
 
@@ -1096,6 +1256,15 @@ export class TrackSpline {
       penetration = 0;
       wallSide = 0;
     }
+    if (this.splitter && !this.modelSurface) {
+      const top = this.splitter(x,z);
+      if (top > groundY && top-groundY < 0.5) {
+        groundY = top;
+        kerbBumpM = 0;
+        kerbSpacingM = undefined;
+        surface = 'kerb';
+      }
+    }
     const normalLen = Math.hypot(nx, ny, nz) || 1;
 
     return {
@@ -1105,12 +1274,12 @@ export class TrackSpline {
       normal: vec3(nx / normalLen, ny / normalLen, nz / normalLen),
       surface,
       pitGradeBlend: pitBlend,
-      pitEntry: Boolean(pit && (this.usesModelSurface ? onPitRoad : trackS >= this.pitLane.entryS && trackOffset > 1.5) &&
+      pitEntry: Boolean(pit && (this.usesModelSurface ? onPitRoad : inPitRange && pitSide * trackOffset > 1.5) &&
         pit.s >= 8 && pit.s <= (this.pitLane.speedControl?.[0] ?? 80) &&
         pit.distance <= (this.pitLane.halfWidth ?? 3.6)),
       pitLimited: Boolean(onPitRoad && (!mappedPit || !this.pitLane.speedControl ||
         (mappedPit.s >= this.pitLane.speedControl[0] && mappedPit.s <= this.pitLane.speedControl[1]))),
-      kerbBumpM,
+      kerbBumpM, kerbSpacingM,
       pavementM: surface === 'asphalt' || surface === 'rubbered' || surface === 'painted'
         ? pavementReliefM(x, z) * smoothstep(0, 0.55, hw - Math.abs(trackOffset)) : 0,
       trackS,

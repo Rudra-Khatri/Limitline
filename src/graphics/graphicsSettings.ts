@@ -22,7 +22,7 @@ export const GRAPHICS_PRESETS: Record<Exclude<GraphicsPreset, 'custom'>, Graphic
     preset: 'medium',
     resolutionScale: 1.0,
     dynamicResolution: true,
-    shadowQuality: 0,
+    shadowQuality: 2,
     reflectionQuality: 1,
     motionBlur: 0.35,
     antialiasing: true,
@@ -53,6 +53,15 @@ export const GRAPHICS_PRESETS: Record<Exclude<GraphicsPreset, 'custom'>, Graphic
 
 export function graphicsPreset(preset: Exclude<GraphicsPreset, 'custom'>): GraphicsSettings {
   return { ...GRAPHICS_PRESETS[preset], fov: DEFAULT_GT_FOV };
+}
+
+export function samplingPreset(settings: GraphicsSettings): Exclude<GraphicsPreset,'custom'> {
+  if (settings.preset !== 'custom') return settings.preset;
+  return settings.basePreset ?? (settings.cinematicLighting || settings.tracksideDetail === 2 ? 'high' : 'medium');
+}
+
+export function samplingFloor(settings: GraphicsSettings) {
+  return Math.min(settings.resolutionScale,resolutionFloor(samplingPreset(settings)));
 }
 
 export function resolutionFloor(preset: GraphicsPreset): number {
@@ -123,11 +132,15 @@ export function getInitialGraphicsSettings(saved: GraphicsSettings | null, phone
   if (preset === 'low') {
     return { ...saved, antialiasing: true };
   }
-  return saved;
+  return { ...saved, antialiasing: true };
 }
 
 export function usesDynamicResolution(settings: GraphicsSettings, phone: boolean): boolean {
   return settings.dynamicResolution || (phone && settings.preset === 'high');
+}
+
+export function useCompactPost(settings: GraphicsSettings, phone: boolean): boolean {
+  return samplingPreset(settings) === 'high' && (settings.compactPost ?? phone);
 }
 
 export function resolveGrassQuality(settings: GraphicsSettings): 0 | 1 | 2 {
@@ -167,7 +180,7 @@ export function resolveSunGlareEnabled(settings: GraphicsSettings): boolean {
 }
 
 export function resolveBloomEnabled(settings: GraphicsSettings): boolean {
-  return settings.bloomEnabled ?? settings.preset === 'high';
+  return settings.bloomEnabled ?? samplingPreset(settings) === 'high';
 }
 
 export function bloomStrength(settings: GraphicsSettings): number {

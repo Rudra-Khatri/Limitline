@@ -1,16 +1,17 @@
+/* Limitline touch controls — plain, minimalist Gran Turismo 7 inspired UI */
 #ui-root {
-  --touch-bottom: max(clamp(14px, 6dvh, 30px), calc(env(safe-area-inset-bottom) + 7px));
-  --touch-pedal-height: clamp(74px, 24dvh, 111px);
-  --touch-steer-size: clamp(49px, 14.6dvh, 75px);
-  --touch-rail-size: 44px;
+  --touch-bottom: max(clamp(12px, 4dvh, 22px), calc(env(safe-area-inset-bottom) + 6px));
+  --touch-pedal-height: clamp(82px, 24dvh, 118px);
+  --touch-steer-size: clamp(46px, 13dvh, 56px);
+  --touch-rail-size: 38px;
   --touch-rail-gap: 5px;
 }
 
 @media (orientation: portrait) {
   #ui-root {
-    --touch-bottom: max(16px, calc(env(safe-area-inset-bottom) + 7px));
-    --touch-pedal-height: clamp(83px, 13dvh, 108px);
-    --touch-steer-size: clamp(59px, 16vw, 72px);
+    --touch-bottom: max(16px, calc(env(safe-area-inset-bottom) + 8px));
+    --touch-pedal-height: clamp(92px, 13.5dvh, 118px);
+    --touch-steer-size: clamp(50px, 13.5vw, 58px);
   }
 }
 
@@ -22,6 +23,7 @@
   pointer-events: none;
   user-select: none;
   touch-action: none;
+  font-variant-numeric: tabular-nums;
 }
 
 .touch-bank {
@@ -32,8 +34,8 @@
   justify-items: start;
 }
 
-.touch-left { left: max(clamp(15px, 4.3vw, 54px), calc(env(safe-area-inset-left) + 6px)); }
-.touch-right { right: max(clamp(15px, 4.3vw, 54px), calc(env(safe-area-inset-right) + 6px)); justify-items: end; }
+.touch-left { left: max(clamp(14px, 3.6vw, 44px), calc(env(safe-area-inset-left) + 6px)); }
+.touch-right { right: max(clamp(14px, 3.6vw, 44px), calc(env(safe-area-inset-right) + 6px)); justify-items: end; }
 
 .touch-rail, .touch-steering, .touch-pedals {
   display: flex;
@@ -42,9 +44,7 @@
 }
 
 .touch-driving button {
-  --touch-accent: #fff5e8;
-  --touch-face: #1a1715a6;
-  --touch-edge: #fcf1e17a;
+  --touch-accent: #f4f6f9;
   position: relative;
   isolation: isolate;
   display: inline-grid;
@@ -59,136 +59,298 @@
   touch-action: none;
   -webkit-tap-highlight-color: transparent;
   -webkit-touch-callout: none;
-  font: 750 10px/1 var(--font-sans);
+  font: 600 10px/1 var(--font-sans);
 }
-.touch-driving button svg { width: 24px; height: 24px; pointer-events: none; }
 .touch-driving button span { pointer-events: none; }
-.touch-driving button::before {
+
+/* Auxiliary & manual switches: flat, ultra-clean GT7 hairline glass */
+.touch-rail button {
+  width: var(--touch-rail-size);
+  height: var(--touch-rail-size);
+  gap: 1px;
+}
+.touch-rail button svg { width: 17px; height: 17px; pointer-events: none; }
+.touch-rail button::before {
   position: absolute;
   z-index: -1;
-  inset: 0;
+  inset: 3px;
   content: '';
-  border: 1px solid var(--touch-edge);
-  box-shadow: inset 0 1px #fff3e51c, 0 4px 10px #08050334;
-  background: linear-gradient(150deg, #eadad322, transparent 62%), var(--touch-face);
-  transition: background-color .09s ease, transform .09s ease, border-color .09s ease;
+  border-radius: 3px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(8, 10, 14, 0.38);
+  transition: background-color 80ms ease, border-color 80ms ease;
+  pointer-events: none;
+}
+.touch-rail button:has(span) { font-size: 8px; }
+.touch-rail button:has(span) svg { width: 15px; height: 15px; }
+.touch-rail button:is(.touch-pressed, [aria-pressed="true"])::before {
+  border-color: #e02830;
+  background: rgba(224, 40, 48, 0.28);
+}
+
+/* === Minimalist GT7 Steering Bar (open horizon track + rotating steering wheel ring) === */
+.touch-steering button {
+  width: min(44vw, clamp(168px, 28vw, 240px));
+  height: var(--touch-steer-size);
+  overflow: visible;
+}
+.touch-steer-track {
+  position: absolute;
+  inset: 0;
+  border-radius: 4px;
+  background: linear-gradient(90deg,
+    rgba(6, 8, 12, 0.0) 0%,
+    rgba(6, 8, 12, 0.42) 14%,
+    rgba(6, 8, 12, 0.42) 86%,
+    rgba(6, 8, 12, 0.0) 100%);
+  pointer-events: none;
+}
+.touch-steer-track::before,
+.touch-steer-track::after {
+  content: '';
+  position: absolute;
+  left: 10%;
+  right: 10%;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.20) 18%, rgba(255, 255, 255, 0.20) 82%, transparent);
+}
+.touch-steer-track::before { top: 2px; }
+.touch-steer-track::after { bottom: 2px; }
+
+/* Explicit high-specificity rule so the scale always fills 100% of the steering bar */
+.touch-driving button .touch-steer-scale {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  color: #f4f6f9;
   pointer-events: none;
 }
 
-.touch-rail button { width: var(--touch-rail-size); height: var(--touch-rail-size); gap: 1px; }
-.touch-rail button::before { inset: 6px; border-radius: 50%; border-color: #f8ede43b; }
-.touch-rail button svg { width: 18px; height: 18px; }
-.touch-rail button:has(span) { font-size: 8px; }
-.touch-rail button:has(span) svg { width: 16px; height: 16px; }
-
-.touch-steering button {
-  width: min(44vw, calc(2.8 * var(--touch-steer-size)));
-  height: var(--touch-steer-size);
-}
-.touch-steering button::before { border-radius: 18px; }
-.touch-steering button::after {
-  content: '';
+/* Crisp center-origin steering travel ribbon */
+.touch-steer-span {
   position: absolute;
-  inset: 28% 9%;
-  background: linear-gradient(#fff8, #fff8) center / 100% 2px no-repeat,
-              linear-gradient(#fff8, #fff8) center / 2px 100% no-repeat;
-}
-.touch-steering i {
-  position: absolute;
-  left: clamp(15px, var(--level, 50%), 100% - 15px);
-  top: 14%;
-  height: 72%;
-  width: 24px;
-  transform: translateX(-50%);
-  border-radius: 12px;
-  background: var(--touch-accent);
-  box-shadow: 0 2px 6px #0006;
-  z-index: 1;
-}
-.touch-steering .touch-pressed i { background: #ff8882; }
-.touch-pedals button::after {
-  content: '';
-  position: absolute;
-  inset: 1px 4px;
-  border-radius: 12px;
-  transform: skewX(-11deg);
-  background: linear-gradient(to top, #ff939077 var(--level, 0%), transparent var(--level, 0%));
-  z-index: -1;
+  top: 50%;
+  left: var(--steer-from, 50%);
+  width: var(--steer-width, 0%);
+  height: 3px;
+  transform: translateY(-50%);
+  background: rgba(244, 246, 249, 0.88);
+  border-radius: 1px;
+  pointer-events: none;
 }
 
-.touch-pedals { gap: clamp(8px, 2vw, 22px); }
-.touch-pedals button { height: var(--touch-pedal-height); }
-.touch-pedals button svg { width: 24px; height: 24px; stroke-width: 1.5; }
-.touch-pedals button::before { inset: 1px 4px; transform: skewX(-11deg); border-radius: 12px; }
-.touch-pedals [data-touch="brake"] {
-  width: clamp(56px, 8vw, 92px);
-  height: calc(var(--touch-pedal-height) * .9);
-}
-.touch-pedals [data-touch="throttle"] { width: clamp(53px, 7.2vw, 83px); }
-.touch-pedals [data-touch="throttle"]::before {
-  border-bottom-color: #fe777ca1;
-  background:
-    radial-gradient(ellipse at 50% 110%, #ff4a5370 0%, transparent 37%),
-    linear-gradient(140deg, #e1cdc724, transparent 54%),
-    var(--touch-face);
-}
-.touch-pedals [data-touch="throttle"] svg { width: 26px; height: 33px; margin-bottom: 16%; }
-
-.touch-driving button.touch-pressed,
-.touch-driving button:active {
-  --touch-face: #54413be8;
-  --touch-accent: #fff8f5;
-  --touch-edge: #ffb9b9;
-}
-.touch-driving [data-touch="brake"].touch-pressed { --touch-face: #7d3339; }
-.touch-pedals button:is(.touch-pressed, :active)::before { transform: translateY(2px) skewX(-11deg); }
-.touch-driving button[aria-pressed="true"] { --touch-accent: #fff5ec; --touch-face: #693137; --touch-edge: #ff767d; }
-.touch-driving button[data-available] { --touch-edge: #ffb268; }
-
-.touch-boost, .touch-manual { position: absolute; }
-.touch-boost { right: 0; bottom: calc(var(--touch-pedal-height) + 7px); }
-.touch-manual { left: 0; bottom: calc(var(--touch-steer-size) + var(--touch-rail-size) + 13px); }
-.touch-aux { padding-left: 3px; }
-.touch-tilt-fallback {
+/* Floating GT7 minimalist steering wheel ring puck that rotates dynamically with steering angle */
+.touch-steer-thumb {
   position: absolute;
-  white-space: nowrap;
-  bottom: calc(var(--touch-steer-size) + var(--touch-rail-size) * 2 + 14px);
-  margin: 0 0 4px;
-  padding: 4px 7px;
-  border-radius: 4px;
-  background: #1d1614e8;
-  color: #f2dfb8;
-  font: 700 10px/1.2 var(--font-sans);
-}
-.touch-driving button.touch-tilt-center {
-  width: clamp(101px, 16vw, 132px);
-  height: var(--touch-steer-size);
-  grid-auto-flow: row;
-  gap: 4px;
-  padding-bottom: 8px;
-}
-.touch-tilt-center::before { border-radius: 12px; }
-.touch-tilt-center i {
-  position: absolute;
-  bottom: 9px;
-  left: 17%;
-  width: 66%;
-  height: 2px;
-  background: #c7daec56;
-}
-.touch-tilt-center i::after {
-  content: '';
-  position: absolute;
-  top: -2px;
-  left: clamp(4%, calc(50% + var(--tilt, 0) * 43%), 96%);
-  width: 6px;
-  height: 6px;
+  left: clamp(20px, var(--level, 50%), 100% - 20px);
+  top: 50%;
+  width: 40px;
+  height: 40px;
+  transform: translate(-50%, -50%);
+  display: grid;
+  place-items: center;
   border-radius: 50%;
-  background: var(--interface-accent);
-  transform: translateX(-50%);
+  background: rgba(10, 12, 16, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.34);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.55);
+  color: #f4f6f9;
+  transition: border-color 70ms ease, background-color 70ms ease, box-shadow 70ms ease;
+  pointer-events: none;
+}
+.touch-driving button .touch-steer-wheel {
+  width: 32px;
+  height: 32px;
+  display: block;
+  transform: rotate(calc(var(--steer-deg, 0) * 1deg));
+  pointer-events: none;
+}
+.touch-steering .touch-pressed .touch-steer-thumb {
+  border-color: rgba(255, 255, 255, 0.92);
+  background: rgba(18, 22, 28, 0.84);
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.14), 0 4px 14px rgba(0, 0, 0, 0.68);
+}
+
+/* === Plain Minimalist GT7 Pedals (Brake & Throttle) === */
+.touch-pedals {
+  gap: clamp(8px, 1.4vw, 14px);
+  align-items: flex-end;
+}
+
+.touch-driving button.touch-pedal {
+  --pedal-accent: #f4f6f9;
+  --pedal-fill: rgba(244, 246, 249, 0.78);
+  --pedal-fill-top: rgba(244, 246, 249, 0.56);
+  --pressure: 0;
+  --level: 0%;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  width: clamp(54px, 7.6vw, 72px);
+  height: var(--touch-pedal-height);
+  padding: 0 0 7px;
+  border-radius: 3px;
+  border: 1px solid rgba(255, 255, 255, 0.30);
+  border-bottom: 2px solid var(--pedal-accent);
+  background: rgba(8, 10, 14, 0.36);
+  overflow: hidden;
+  transform: translateY(calc(var(--pressure) * 2px));
+  transition: border-color 60ms linear, background-color 60ms linear, transform 60ms linear;
+}
+
+.touch-driving button.touch-pedal-brake {
+  --pedal-accent: #e62e35;
+  --pedal-fill: rgba(230, 46, 53, 0.80);
+  --pedal-fill-top: rgba(230, 46, 53, 0.56);
+  width: clamp(62px, 8.8vw, 84px);
+  height: calc(var(--touch-pedal-height) * 0.82);
+}
+
+/* Live bottom-up translucent pressure fill with sharp meniscus edge */
+.touch-pedal-fill {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: var(--level, 0%);
+  background: linear-gradient(to top, var(--pedal-fill), var(--pedal-fill-top));
+  border-top: 1.5px solid var(--pedal-accent);
+  opacity: clamp(0, calc(var(--pressure) * 1000), 1);
+  z-index: 0;
+  pointer-events: none;
+}
+
+/* Whisper-subtle 25% graduation notches along the side in progressive mode */
+.touch-pedal-ticks {
+  display: none;
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+}
+.touch-driving[data-pedals="progressive"] .touch-pedal-ticks {
+  display: block;
+  background: repeating-linear-gradient(
+    to top,
+    transparent 0 calc(25% - 1px),
+    rgba(255, 255, 255, 0.28) calc(25% - 1px) 25%
+  );
+  width: 7px;
+}
+.touch-pedal-brake .touch-pedal-ticks { left: 0; }
+.touch-pedal-throttle .touch-pedal-ticks { right: 0; left: auto; }
+
+/* Ultra-minimal geometric hairline icon (3 slots for brake, 2 vertical lines for throttle) */
+.touch-driving button .touch-pedal-glyph {
+  position: absolute;
+  top: 42%;
+  left: 50%;
+  width: 24px;
+  height: 24px;
+  transform: translate(-50%, -50%);
+  color: rgba(255, 255, 255, 0.42);
+  z-index: 1;
+  pointer-events: none;
+}
+.touch-pedal.touch-pressed .touch-pedal-glyph {
+  color: rgba(255, 255, 255, 0.85);
+}
+.touch-pedal-throttle.touch-pressed .touch-pedal-glyph {
+  color: rgba(10, 12, 16, 0.58);
+}
+
+/* Clean GT7 micro-label + live % (progressive mode only) */
+.touch-pedal-label {
+  position: relative;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font: 700 8.5px/1 var(--font-mono);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: rgba(244, 246, 249, 0.86);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85);
+  pointer-events: none;
+}
+.touch-pedal-label b { font-weight: 700; }
+.touch-pedal-pct { font-style: normal; font-weight: 700; letter-spacing: 0.02em; }
+.touch-pedal-pct:empty { display: none; }
+
+.touch-pedal.touch-pressed {
+  border-color: rgba(255, 255, 255, 0.72);
+  background: rgba(8, 10, 14, 0.46);
+}
+.touch-pedal-brake.touch-pressed {
+  border-color: #e62e35;
+}
+.touch-pedal-throttle.touch-pressed .touch-pedal-label {
+  color: #0a0b0e;
+  text-shadow: none;
 }
 
 @media (orientation: portrait) {
   .touch-left { left: max(12px, calc(env(safe-area-inset-left) + 6px)); }
   .touch-right { right: max(12px, calc(env(safe-area-inset-right) + 6px)); }
+  .touch-steering button { width: min(44vw, 184px); }
+  .touch-driving button.touch-pedal-brake { width: clamp(62px, 17.5vw, 76px); }
+  .touch-driving button.touch-pedal-throttle { width: clamp(54px, 15vw, 66px); }
+}
+
+.touch-driving button[data-available] { --touch-accent: #f5a623; }
+
+.touch-boost, .touch-manual { position: absolute; }
+.touch-boost { right: 0; bottom: calc(var(--touch-pedal-height) + 8px); }
+.touch-manual { left: 0; bottom: calc(var(--touch-steer-size) + var(--touch-rail-size) + 12px); }
+.touch-aux { padding-left: 2px; }
+.touch-tilt-fallback {
+  position: absolute;
+  white-space: nowrap;
+  bottom: calc(var(--touch-steer-size) + var(--touch-rail-size) * 2 + 12px);
+  margin: 0 0 4px;
+  padding: 3px 7px;
+  border-radius: 2px;
+  border-left: 2px solid #f5a623;
+  background: rgba(10, 12, 16, 0.88);
+  color: #f4f6f9;
+  font: 600 9.5px/1.2 var(--font-sans);
+}
+.touch-driving button.touch-tilt-center {
+  width: clamp(104px, 16vw, 134px);
+  height: var(--touch-steer-size);
+  grid-auto-flow: row;
+  gap: 4px;
+  padding-bottom: 8px;
+}
+.touch-driving button.touch-tilt-center svg { width: 18px; height: 18px; pointer-events: none; }
+.touch-tilt-center::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  content: '';
+  border-radius: 3px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(8, 10, 14, 0.42);
+}
+.touch-tilt-center i {
+  position: absolute;
+  bottom: 9px;
+  left: 17%;
+  width: 66%;
+  height: 1.5px;
+  background: rgba(255, 255, 255, 0.28);
+}
+.touch-tilt-center i::after {
+  content: '';
+  position: absolute;
+  top: -3px;
+  left: clamp(4%, calc(50% + var(--tilt, 0) * 43%), 96%);
+  width: 4px;
+  height: 7px;
+  border-radius: 1px;
+  background: #e02830;
+  transform: translateX(-50%);
 }

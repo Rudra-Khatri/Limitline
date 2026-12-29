@@ -13,8 +13,11 @@ import {
   resolveVenueDetailsEnabled,
   resolveWetReflectionsEnabled,
   usesDynamicResolution,
+  useCompactPost,
+  samplingPreset,
 } from '../graphics/graphicsSettings';
 import { CONTROL_ACTIONS, type ControlAction, type ControlPrompts } from '../input/controlPrompts';
+import { touchPedalMode } from '../input/inputConditioner';
 import { DEFAULT_TILT_RANGE } from '../input/tiltSteering';
 import { CIRCUIT_LOADING_STEPS, type Simulator } from '../sim/simulator';
 import { controlIcon } from './components/controlIcon';
@@ -243,7 +246,10 @@ export function openSettingsModal(
   }
 
   function graphicsRows(): string {
-    const custom = () => { g.preset = 'custom'; };
+    const custom = () => {
+      if (g.preset !== 'custom') g.basePreset = g.preset;
+      g.preset = 'custom';
+    };
     const bloomOn = resolveBloomEnabled(g);
     return `
       ${group('Display & performance')}
@@ -256,19 +262,21 @@ export function openSettingsModal(
         }, () => g.preset, 'high')}
       ${slider('g-resscale', 'Resolution scale', 'Directly scales rendered pixel count. Dropping from 1.00× to 0.75× cuts GPU fragment load by nearly half.',
         g.resolutionScale, [0.65, 1, 0.05], n => `${decimal(n)}×`, n => { g.resolutionScale = n; custom(); }, 'high')}
-      ${toggle('g-dynres', 'Dynamic resolution', 'Automatically trims internal resolution on heavy corners to keep frame pacing near 60 FPS.',
+      ${toggle('g-dynres', 'Dynamic resolution', 'Adjusts internal resolution under sustained load toward the selected frame limit, up to 60 FPS. Turn off to lock the selected scale.',
         usesDynamicResolution(g, isPhoneViewport()), on => {
           g.dynamicResolution = on;
           custom();
         }, 'high')}
+      ${samplingPreset(g) === 'high' ? choose('g-post', 'High post-processing',
+        'Compact keeps 4× antialiasing, HDR lighting and bloom with fewer passes. Full adds SMAA edge smoothing and a wider bloom filter. Devices without 4× HDR support use Full when available.',
+        useCompactPost(g, isPhoneViewport()), [[true, 'Compact'], [false, 'Full']] as const,
+        on => { g.compactPost = on; custom(); }, undefined, 'high') : ''}
       ${choose('g-fps', 'Frame rate limit', 'Caps maximum FPS to reduce GPU heat, fan noise and battery drain.',
         g.fpsLimit, [[0, 'Uncapped (VSync)'], [30, '30 FPS'], [60, '60 FPS'], [120, '120 FPS'], [144, '144 FPS']], n => { g.fpsLimit = n; custom(); }, undefined, 'med')}
-      ${toggle('g-aa', 'Anti-aliasing', 'Smooths jagged track edges and car bodywork via native MSAA on supported GPUs.',
-        g.antialiasing, on => { g.antialiasing = on; custom(); }, 'med')}
       ${choose('g-aniso', 'Texture filtering', 'Controls anisotropic filtering sharpness on grazing asphalt and kerbs. Lower values save memory bandwidth on integrated GPUs and phones.',
         g.anisotropy ?? 0, [[0, 'Auto'], [1, '1×'], [2, '2×'], [4, '4×'], [8, '8×'], [16, '16×']] as const,
         n => { g.anisotropy = n; }, undefined, 'med')}
-      ${toggle('g-perf', 'Performance telemetry', 'Displays live FPS, render resolution scale and physics frame time while driving.',
+      ${toggle('g-perf', 'Performance telemetry', 'Shows live FPS, actual render dimensions, effects mode, physics time and GPU time where supported.',
         g.showPerfOverlay, on => { g.showPerfOverlay = on; }, 'low')}
       ${settingRow('run-bench-btn', 'Hardware benchmark', sim.isMultiplayer ? 'Available from the showroom or an offline session.'
         : benchmarkMsg || `Runs a camera sweep over ${sim.event.circuit.shortName} and applies the recommended preset.`,
@@ -280,7 +288,7 @@ export function openSettingsModal(
         n => { g.grassQuality = n; }, undefined, 'high')}
       ${toggle('g-trees', 'Trees & woodland', 'Toggles distant forest canopy shells and instanced alpha-cutout trees around the circuit. Turning Off cuts heavy overdraw on wooded venues.',
         resolveTreesEnabled(g), on => { g.treesEnabled = on; }, 'high')}
-      ${toggle('g-venue', 'Grandstands & trackside', 'Shows or hides circuit grandstands, buildings and decorative trackside structures. Safety barriers always stay visible.',
+      ${toggle('g-venue', 'Grandstands', 'Shows or hides spectator stands. Safety barriers always stay visible.',
         resolveVenueDetailsEnabled(g), on => { g.venueDetailsEnabled = on; }, 'med')}
       ${choose('g-trackside', 'Trackside detail LOD', 'Sets the geometric detail and draw distance along the circuit. Also updates 3D grass and grandstands to match.',
         g.tracksideDetail, QUALITY, n => {
@@ -304,7 +312,7 @@ export function openSettingsModal(
         bloomOn, on => { g.bloomEnabled = on; }, 'med')}
       ${bloomOn ? slider('g-bloom', 'Bloom strength', 'Adjusts the intensity of glow around bright highlights.',
         bloomStrength(g), [0, 1, 0.01], percent, n => { g.bloom = n; }, 'low') : ''}
-      ${toggle('g-sunglare', 'Sun glare', 'Toggles subtle low-sun lens flare and glare when driving toward the horizon.',
+      ${toggle('g-sunglare', 'Sun glare', 'Enables sun glare and rays through foliage on High or with cinematic lighting.',
         resolveSunGlareEnabled(g), on => { g.sunGlareEnabled = on; }, 'low')}
       ${slider('g-exposure', 'Exposure', 'Adjusts overall brightness in exposure stops (EV). No performance cost.',
         g.exposure ?? 0, [-1.5, 1.5, 0.05], n => `${decimal(n)} EV`, n => { g.exposure = n; }, 'low')}
@@ -342,7 +350,7 @@ export function openSettingsModal(
     return `
       ${isPhoneViewport() ? `
         ${group('Phone steering')}
-        ${settingRow('c-touch-buttons', 'Steering mode', motionMessage || 'Slide to steer or tilt your phone. Slide up on either pedal for more pressure.',
+        ${settingRow('c-touch-buttons', 'Steering mode', motionMessage || 'Slide to steer or tilt your phone.',
           `<div class="setting-touch setting-control" role="group" aria-labelledby="label-c-touch-buttons">
             <button type="button" id="c-touch-buttons" aria-pressed="${c.touchSteering !== 'tilt'}" ${requestingMotion ? 'disabled' : ''}>
               ${controlIcon('wheel')}Touch</button>
@@ -350,6 +358,9 @@ export function openSettingsModal(
               ${controlIcon('tilt')}Tilt</button>
           </div>`)}
         <p class="setting-status" id="c-motion-status" role="status"></p>
+        ${choose('c-touch-pedals', 'Pedal mode', 'Classic applies full throttle or brake anywhere you press. Progressive lets you slide up for more pressure.',
+          touchPedalMode(c), [['progressive', 'Progressive'], ['classic', 'Classic']] as const,
+          value => { c.touchPedals = value; })}
         ${c.touchSteering === 'tilt' ? `
           ${slider('c-tilt-range', 'Tilt for full steering', 'Sets how far you need to tilt the phone to reach full steering lock.',
             c.tiltRangeDeg ?? DEFAULT_TILT_RANGE, [15, 50, 1], degrees, n => { c.tiltRangeDeg = n; })}
@@ -360,7 +371,7 @@ export function openSettingsModal(
       ${group('Input')}
       ${choose('c-prompts', 'Button prompts', 'Choose which button labels to show. Auto follows the last input you used.',
         c.promptMode ?? 'auto', [['auto', 'Auto'], ['keyboard', 'Keyboard'], ['controller', 'Controller']] as const, value => { c.promptMode = value; })}
-      ${choose('c-gt-keys', 'GT keyboard steering',
+      ${isPhoneViewport() ? '' : choose('c-gt-keys', 'GT keyboard steering',
         'Progressive softens fast taps and eases steering back during short gaps in a turn.',
         c.gtKeyboardSteering ?? 'progressive', [['progressive', 'Progressive'], ['classic', 'Classic']] as const,
         value => { c.gtKeyboardSteering = value; })}
@@ -428,7 +439,7 @@ export function openSettingsModal(
   }
 
   function hudRows(): string {
-    const gtStyles: Options<GtHudStyle> = [['broadcast', 'GT Broadcast'], ['minimal', 'Minimal'], ['classic', 'Classic Dial']];
+    const gtStyles: Options<GtHudStyle> = [['broadcast', 'Limitline'], ['minimal', 'Minimal'], ['classic', 'Classic Dial']];
     const mfdOptions: Options<MfdPage> = [
       ['radar', 'Radar'],
       ['tyres', 'Tyres'],
@@ -437,7 +448,7 @@ export function openSettingsModal(
     ];
     return `
       ${group('Layout & style')}
-      ${choose('h-style', 'GT3 HUD style', 'GT Broadcast uses the full instrument bar, lap history rail, and radar. Minimal keeps only essential gauges.',
+      ${choose('h-style', 'GT3 HUD style', 'Limitline uses the full instrument bar, lap history rail, and radar. Minimal keeps only essential gauges.',
         h.gtStyle, gtStyles, next => { h.gtStyle = next; })}
       ${choose('h-mfd', 'Default MFD page', 'Select which multi-function display page appears first at session start.',
         h.defaultMfd, mfdOptions, next => { h.defaultMfd = next; })}
@@ -533,7 +544,7 @@ export function openSettingsModal(
       }
       if (motionStatus) {
         const state = sim.input.tilt.status;
-        const message = motionMessage || (c.touchSteering !== 'tilt' ? 'Slide to steer. Slide up on either pedal for more pressure.'
+        const message = motionMessage || (c.touchSteering !== 'tilt' ? 'Drag left or right to steer.'
           : state === 'ready' ? 'Tilt ready. Recenter from your driving position.'
           : state === 'waiting' ? 'Hold the phone comfortably and tilt it slightly.'
           : 'Motion data is unavailable. Touch steering is available.');

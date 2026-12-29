@@ -3,7 +3,6 @@
     "red-bull-ring",
     "albert-park",
     "buddh",
-    "district-04",
     "district-05",
     "district-06",
     "district-07",
@@ -46,11 +45,6 @@
       "lengthM": 5125,
       "s1": 1680,
       "s2": 3485
-    },
-    "district-04": {
-      "lengthM": 3337,
-      "s1": 1139,
-      "s2": 2126
     },
     "district-05": {
       "lengthM": 5807,

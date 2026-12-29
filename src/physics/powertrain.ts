@@ -124,10 +124,10 @@ export function stepPowertrain(state: PowertrainState, input: PowertrainInput, s
     }
   }
 
-  const pitCutoff = (input.pitSpeedLimitMs ?? 80 / 3.6) - (80 / 3.6 - 21.8);
+  const pitCutoff = (input.pitSpeedLimitMs ?? 80 / 3.6) - 0.45;
   let effThrottle = throttle;
   if (pitLimiterActive && speedMs > pitCutoff) {
-    effThrottle *= clamp(1 - (speedMs - pitCutoff) * 1.4, 0, 1);
+    effThrottle *= 1 - smoothstep(0, 0.55, speedMs - pitCutoff);
   }
 
   if (state.gear < 0) {

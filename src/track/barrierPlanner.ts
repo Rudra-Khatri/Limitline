@@ -241,9 +241,7 @@ export function planCircuitBarriers(track: TrackSpline, options: BarrierPlanOpti
       if (override?.catchFence !== undefined) {
         catchFence = override.catchFence;
       } else if (profile.catchFencePolicy === 'street-continuous') {
-        // Leave Monaco harbour tunnel roof open of fences (tunnel walls enclose it).
-        const inMonacoTunnel = profile.id === 'district-04' && s.s >= 1605 && s.s <= 1885;
-        catchFence = !open && !inMonacoTunnel;
+        catchFence = !open;
       } else if (profile.catchFencePolicy === 'grandstand-and-corners') {
         catchFence = !open && ((side < 0 && onStartFinish) || (outside && sampleDist > 0.006));
       } else {
@@ -251,9 +249,8 @@ export function planCircuitBarriers(track: TrackSpline, options: BarrierPlanOpti
       }
 
       const sidewalkWidth = onSuzukaBridge ? 0 : clearance.sidewalkWidth;
-      const inMonacoTunnel = profile.id === 'district-04' && s.s >= 1605 && s.s <= 1885;
       // Keep permanent/alpine/desert circuits clean of extra advert ribbons; street circuits keep subtle flush strips.
-      const hasBanner = !open && !inMonacoTunnel && !clearance.insideOpposingRoad && street &&
+      const hasBanner = !open && !clearance.insideOpposingRoad && street &&
         (outside || Math.floor(s.s / 44) % 3 === 0) && Math.floor(s.s / 18) % 2 === 0;
 
       stations[i] = {

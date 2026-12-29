@@ -14,13 +14,34 @@ export const DEBRIS_UPRIGHT_BASE_Y = 1.05;
 const WIRE_TILE_M = 0.38; // 4 × 0.095 m diamond cells per repeating tile
 const WIRE_Z = 0.068;
 const WIRE_BOTTOM_Y = 1.14;
-const WIRE_TOP_Y = 2.95;
-const WIRE_OVERHANG_TIP_Y = 3.573;
-const WIRE_OVERHANG_TIP_Z = 0.508;
-// Clear inner opening inside Photographer_Window_Frame (outer ±0.67 × [1.66, 2.47], 45 mm bars)
+// FIA Standard 3502-2018 DF350 real-world height: ~3.57 m catch fence above the 1.05 m concrete Jersey wall (~4.62 m total).
+const DEBRIS_FENCE_SCALE = (4.62 - DEBRIS_UPRIGHT_BASE_Y) / (3.573 - DEBRIS_UPRIGHT_BASE_Y);
+const WIRE_TOP_Y = DEBRIS_UPRIGHT_BASE_Y + (2.95 - DEBRIS_UPRIGHT_BASE_Y) * DEBRIS_FENCE_SCALE; // ~3.74 m
+const WIRE_OVERHANG_TIP_Y = 4.62;
+const WIRE_OVERHANG_TIP_Z = WIRE_Z + (0.508 - WIRE_Z) * DEBRIS_FENCE_SCALE; // ~0.69 m
+// Clear inner opening inside Photographer_Window_Frame (kept at authentic standing eye level above Jersey base)
 const WIN_HALF_W = 0.647;
 const WIN_BOT_Y = 1.683;
 const WIN_TOP_Y = 2.447;
+
+function scaleUpperGeometry(source: THREE.BufferGeometry): THREE.BufferGeometry {
+  const geom = source.clone();
+  const pos = geom.getAttribute('position');
+  for (let i = 0; i < pos.count; i++) {
+    const y = pos.getY(i);
+    const z = pos.getZ(i);
+    if (y > DEBRIS_UPRIGHT_BASE_Y) {
+      pos.setY(i, DEBRIS_UPRIGHT_BASE_Y + (y - DEBRIS_UPRIGHT_BASE_Y) * DEBRIS_FENCE_SCALE);
+    }
+    if (z > 0.08) {
+      pos.setZ(i, WIRE_Z + (z - WIRE_Z) * DEBRIS_FENCE_SCALE);
+    }
+  }
+  pos.needsUpdate = true;
+  geom.computeBoundingBox();
+  geom.computeBoundingSphere();
+  return geom;
+}
 
 type ModuleName =
   | 'JerseyConcrete'
@@ -313,11 +334,11 @@ function getFallbackModules(): DebrisBarrierModules {
     [1.14, 0.072], [1.65, 0.072], [2.15, 0.072],
     [2.65, 0.072], [2.95, 0.072], [3.573, 0.508],
   ] as const;
-  const uprightSteel = mergeSimple([
+  const uprightSteel = scaleUpperGeometry(mergeSimple([
     boxGeo(0.09, 1.9, 0.11, 0, 2.0, 0),
     boxGeo(0.24, 0.022, 0.24, 0, 1.061, 0),
     boxGeo(0.085, 0.76, 0.10, 0, 3.26, 0.218, 0.610865),
-  ]);
+  ]));
   const windowFrame = mergeSimple([
     boxGeo(1.34, 0.045, 0.055, 0, 2.447, WIRE_Z),
     boxGeo(1.34, 0.045, 0.055, 0, 1.683, WIRE_Z),
@@ -331,14 +352,14 @@ function getFallbackModules(): DebrisBarrierModules {
       JerseyConcrete: { geometry: buildJerseyFallback(), material: concreteMat },
       JerseyPockets: { geometry: boxGeo(0.06, 0.064, 0.34, -1.108, 0.72, 0), material: pocketMat },
       UprightSteel: { geometry: uprightSteel, material: steelMat },
-      UprightHardware: { geometry: boxGeo(0.05, 0.04, 0.04, 0, 2.15, 0.072), material: blueSteelMat },
+      UprightHardware: { geometry: scaleUpperGeometry(boxGeo(0.05, 0.04, 0.04, 0, 2.15, 0.072)), material: blueSteelMat },
       SpliceSteel: { geometry: boxGeo(0.46, 0.14, 0.314, 0, 0.86, 0), material: steelMat },
       SpliceHardware: { geometry: boxGeo(0.04, 0.04, 0.34, 0, 0.86, 0), material: blueSteelMat },
       WindowFrame: { geometry: windowFrame, material: steelMat },
       TurnbucklesBlue: { geometry: boxGeo(0.22, 0.04, 0.04, -1.12, 1.65, 0.072), material: blueSteelMat },
       TurnbucklesWire: { geometry: boxGeo(0.48, 0.02, 0.02, -1.12, 1.65, 0.072), material: wireSteelMat },
       Cables: {
-        geometry: mergeSimple(cableYs.map(([cy, cz]) => boxGeo(4.0, 0.022, 0.022, 0, cy, cz))),
+        geometry: scaleUpperGeometry(mergeSimple(cableYs.map(([cy, cz]) => boxGeo(4.0, 0.024, 0.024, 0, cy, cz)))),
         material: wireSteelMat,
       },
     },
@@ -379,7 +400,11 @@ export function prepareDebrisBarrierModel(): Promise<void> {
           if (name === 'SpliceSteel' || name === 'WindowFrame' || name === 'UprightSteel') {
             mat.side = THREE.DoubleSide;
           }
-          byName.set(name, { geometry: node.geometry, material: mat });
+          // Scale vertical uprights, overhang arms, and cables to full FIA DF350 height (4.62 m total).
+          const scaledGeom = name === 'UprightSteel' || name === 'UprightHardware' || name === 'Cables'
+            ? scaleUpperGeometry(node.geometry)
+            : node.geometry;
+          byName.set(name, { geometry: scaledGeom, material: mat });
         });
         const required: ModuleName[] = [
           'JerseyConcrete', 'JerseyPockets', 'UprightSteel', 'UprightHardware',
@@ -647,12 +672,22 @@ export function buildDebrisBarrierGroup(
   const group = new THREE.Group();
   group.name = isPitWall ? 'Pit wall FIA debris catch fence' : 'FIA debris barrier assemblies';
 
+  const wireDepthMat = modules.wireMaterial.alphaMap
+    ? new THREE.MeshDepthMaterial({
+      depthPacking: THREE.RGBADepthPacking,
+      alphaMap: modules.wireMaterial.alphaMap,
+      alphaTest: 0.40,
+      side: THREE.DoubleSide,
+    })
+    : undefined;
+
   const makeInstanced = (
     name: string,
     geometry: THREE.BufferGeometry,
     material: THREE.Material,
     matrices: THREE.Matrix4[],
     castShadow: boolean,
+    depthMaterial?: THREE.Material,
   ): THREE.InstancedMesh | null => {
     if (!matrices.length) return null;
     const mesh = new THREE.InstancedMesh(geometry, material, matrices.length);
@@ -660,6 +695,7 @@ export function buildDebrisBarrierGroup(
     mesh.name = name;
     mesh.castShadow = castShadow;
     mesh.receiveShadow = true;
+    if (depthMaterial) mesh.customDepthMaterial = depthMaterial;
     mesh.computeBoundingSphere();
     return mesh;
   };
@@ -680,17 +716,17 @@ export function buildDebrisBarrierGroup(
   add(makeInstanced('Catch fence hardware', parts.UprightHardware.geometry, parts.UprightHardware.material, uprightMatrices, false));
   add(makeInstanced(
     isPitWall ? 'Pit wall catch fence top rail' : 'Catch fence top rail',
-    parts.Cables.geometry, parts.Cables.material, cableMatrices, false,
+    parts.Cables.geometry, parts.Cables.material, cableMatrices, true,
   ));
   add(makeInstanced(
     isPitWall ? 'Pit wall catch fencing' : 'FIA debris catch fencing',
-    modules.wireSolidGeom, modules.wireMaterial, wireSolidMatrices, false,
+    modules.wireSolidGeom, modules.wireMaterial, wireSolidMatrices, true, wireDepthMat,
   ));
   add(makeInstanced(
     isPitWall ? 'Pit wall catch fencing (windowed)' : 'FIA debris catch fencing (windowed)',
-    modules.wireWindowGeom, modules.wireMaterial, wireWindowMatrices, false,
+    modules.wireWindowGeom, modules.wireMaterial, wireWindowMatrices, true, wireDepthMat,
   ));
-  add(makeInstanced('Catch fence window frames', parts.WindowFrame.geometry, parts.WindowFrame.material, windowFrameMatrices, false));
+  add(makeInstanced('Catch fence window frames', parts.WindowFrame.geometry, parts.WindowFrame.material, windowFrameMatrices, true));
   add(makeInstanced('Catch fence turnbuckles', parts.TurnbucklesBlue.geometry, parts.TurnbucklesBlue.material, turnbuckleMatrices, false));
   add(makeInstanced('Catch fence turnbuckle wires', parts.TurnbucklesWire.geometry, parts.TurnbucklesWire.material, turnbuckleMatrices, false));
 

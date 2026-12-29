@@ -37,12 +37,12 @@
 
 .game-command.game-circuit {
   padding-left: 0;
-  border-color: rgba(200, 251, 104, 0.34);
-  background: rgba(14, 24, 40, 0.64);
+  border-color: rgba(224, 40, 48, 0.42);
+  background: rgba(14, 16, 20, 0.72);
   justify-content: flex-start;
 }
 .game-command.game-circuit:is(:hover, :focus-visible, .gp-focus) {
-  background-color: rgba(28, 46, 74, 0.84);
+  background-color: rgba(30, 34, 42, 0.88);
   border-color: var(--interface-accent);
 }
 .command-icon {
@@ -52,8 +52,8 @@
   width: 44px;
   flex: none;
   background: var(--interface-accent);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.60);
-  color: #18273c;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28);
+  color: #ffffff;
   clip-path: polygon(0 0, 100% 0, 100% 70%, 71% 100%, 0 100%);
 }
 @media (prefers-reduced-transparency: reduce) {
@@ -67,17 +67,17 @@
 .game-circuit > svg { width: 14px; height: 14px; color: var(--interface-accent); }
 
 .game-screen.modal-backdrop {
-  --screen-ink: #f4f8ff;
-  --screen-muted: #b9cbe0;
-  --screen-line: #91b3d638;
-  --screen-panel: #142238;
+  --screen-ink: #f4f6f9;
+  --screen-muted: #98a2b0;
+  --screen-line: rgba(255, 255, 255, 0.12);
+  --screen-panel: #111318;
   --screen-accent: var(--interface-accent);
   --screen-gutter: clamp(15px, 5.5vw, 74px);
   align-items: stretch;
   padding: max(13px, env(safe-area-inset-top)) max(var(--screen-gutter), env(safe-area-inset-right))
     max(15px, env(safe-area-inset-bottom)) max(var(--screen-gutter), env(safe-area-inset-left));
-  background: radial-gradient(ellipse at 83% 0%, #25476b, transparent 71%),
-    linear-gradient(155deg, #182736, #0d1627 64%, #151f32);
+  background: radial-gradient(ellipse at 83% 0%, rgba(255, 255, 255, 0.06), transparent 68%),
+    linear-gradient(155deg, #16181f, #0a0b0e 64%, #101217);
   backdrop-filter: none;
   color: var(--screen-ink);
   overflow: hidden;
@@ -127,8 +127,8 @@
   touch-action: manipulation;
 }
 .game-action:is(:hover, .gp-focus, :focus-visible) { background: #406389; border-color: var(--screen-accent); }
-.game-action-primary { color: #172540; background: var(--screen-accent); border-color: #89ac4c; }
-.game-action-primary:is(:hover, .gp-focus, :focus-visible) { background: #e0ffa3; color: #172540; }
+.game-action-primary { color: #ffffff; background: var(--screen-accent); border-color: #a81a20; }
+.game-action-primary:is(:hover, .gp-focus, :focus-visible) { background: #f03840; color: #ffffff; }
 .game-action-danger { background: #723742; border-color: #f19ca4; }
 .game-screen :is(button, a, input):focus-visible { outline: 2px solid var(--screen-accent); outline-offset: 1px; }
 
@@ -140,8 +140,8 @@
 }
 
 .tool-tile {
-  --tool-tone: #c8fb68;
-  --tool-bg: #273e3b;
+  --tool-tone: #e02830;
+  --tool-bg: #26181b;
   position: relative;
   overflow: hidden;
   display: grid;

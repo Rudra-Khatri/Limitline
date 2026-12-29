@@ -29,7 +29,40 @@ import { openTelemetryModal } from './telemetryModal';
 import { PHONE_VIEWPORT } from './viewport';
 import { controlIcon } from './components/controlIcon';
 import { openGameScreen } from './components/gameScreen';
+import { hasWorkshopModifications, type Livery } from '../graphics/livery';
 import { openRecordsScreen } from './recordsScreen';
+
+const artworkBlobIds = new WeakMap<Blob, number>();
+let nextArtworkBlobId = 1;
+
+function artworkBlobId(blob: Blob): number {
+  let id = artworkBlobIds.get(blob);
+  if (id === undefined) {
+    id = nextArtworkBlobId++;
+    artworkBlobIds.set(blob, id);
+  }
+  return id;
+}
+
+export function carPortraitCacheKey(carId: string, livery: Livery | null | undefined): string {
+  if (!hasWorkshopModifications(livery) || !livery) return `${carId}:factory`;
+  const art = livery.artwork;
+  return JSON.stringify([
+    carId,
+    Boolean(livery.factoryPaint),
+    livery.finish ?? 'metallic',
+    livery.primary,
+    livery.accent,
+    livery.lettering,
+    livery.pattern,
+    livery.number,
+    livery.leftSticker,
+    livery.rightSticker,
+    livery.parts?.wheel ?? 'oem',
+    livery.parts?.finish ?? 0,
+    art ? [artworkBlobId(art.image), art.width, art.height, art.zoom, art.x, art.y, art.opacity, art.badge, art.hideDecals] : null,
+  ]);
+}
 
 export class MainMenuUi {
   private readonly root: HTMLElement;
@@ -45,6 +78,9 @@ export class MainMenuUi {
   private closePhoto?: () => void;
   private closeCamera?: () => void;
   private closeHudEditor?: () => void;
+  private portraitKey: string | null = null;
+  private portraitUrl: string | null = null;
+  private portraitRequest = 0;
   private hudBridge?: {
     applyPreferences: (prefs: HudPreferences) => void;
     applyLayout: (layout: HudLayoutData) => void;
@@ -89,6 +125,7 @@ export class MainMenuUi {
     this.closePhoto?.();
     this.closeCamera?.();
     this.closeStudio?.();
+    this.invalidateCarPortrait();
     this.showroomObserver.disconnect();
     this.menuEl.remove();
     this.pauseEl.remove();
@@ -208,10 +245,73 @@ export class MainMenuUi {
     });
   }
 
+  private invalidateCarPortrait(): void {
+    this.portraitRequest++;
+    this.portraitKey = null;
+    if (this.portraitUrl) {
+      URL.revokeObjectURL(this.portraitUrl);
+      this.portraitUrl = null;
+    }
+  }
+
+  private applyPortraitImg(url: string | null): void {
+    const container = this.menuEl.querySelector<HTMLElement>('.game-car-portrait');
+    if (!container) return;
+    if (!url) {
+      container.innerHTML = carPortrait(this.sim.event.car, '(max-width: 540px) 90vw, (max-width: 800px) 42vw, (max-width: 1500px) 34vw, 520px');
+      return;
+    }
+    const img = document.createElement('img');
+    img.src = url;
+    img.width = 1200;
+    img.height = 600;
+    img.alt = '';
+    img.decoding = 'async';
+    img.draggable = false;
+    img.setAttribute('data-portrait-pending', '');
+    container.replaceChildren(img);
+    const reveal = () => img.removeAttribute('data-portrait-pending');
+    void img.decode().then(reveal, reveal);
+  }
+
+  private async refreshCarPortrait(): Promise<void> {
+    const livery = this.sim.livery;
+    const key = carPortraitCacheKey(this.sim.event.car.id, livery);
+    if (!hasWorkshopModifications(livery)) {
+      this.invalidateCarPortrait();
+      this.portraitKey = key;
+      this.applyPortraitImg(null);
+      return;
+    }
+    if (this.portraitKey === key && this.portraitUrl) {
+      this.applyPortraitImg(this.portraitUrl);
+      return;
+    }
+    const request = ++this.portraitRequest;
+    const blob = await this.sim.captureCarPortrait().catch(() => null);
+    if (request !== this.portraitRequest || !this.menuEl.isConnected) return;
+    if (carPortraitCacheKey(this.sim.event.car.id, this.sim.livery) !== key) return;
+    if (!blob) {
+      this.menuEl.querySelector('.game-car-portrait img')?.removeAttribute('data-portrait-pending');
+      return;
+    }
+    if (this.portraitUrl) URL.revokeObjectURL(this.portraitUrl);
+    this.portraitUrl = URL.createObjectURL(blob);
+    this.portraitKey = key;
+    this.applyPortraitImg(this.portraitUrl);
+  }
+
   private renderMenu(): void {
     const { circuit, car } = this.sim.event;
     const circuitName = escapeHtml(circuit.shortName);
     const bestLap = this.sim.lapHistory.find(lap => lap.valid);
+    const modified = hasWorkshopModifications(this.sim.livery);
+    const key = carPortraitCacheKey(car.id, this.sim.livery);
+    const cachedUrl = modified && this.portraitKey === key ? this.portraitUrl : null;
+    const portraitHtml = cachedUrl
+      ? `<img src="${cachedUrl}" width="1200" height="600" alt="" decoding="async" draggable="false">`
+      : carPortrait(car, '(max-width: 540px) 90vw, (max-width: 800px) 42vw, (max-width: 1500px) 34vw, 520px')
+          .replace('<img ', modified ? '<img data-portrait-pending ' : '<img ');
     this.menuEl.innerHTML = `
       <header class="game-masthead">
         ${renderLimitlineLogo()}
@@ -248,7 +348,7 @@ export class MainMenuUi {
             <p>${car.engineLabel}</p>
           </div>
           <div class="game-car-portrait" aria-hidden="true">
-            ${carPortrait(car, '(max-width: 540px) 90vw, (max-width: 800px) 42vw, (max-width: 1500px) 34vw, 520px')}
+            ${portraitHtml}
           </div>
           <div class="game-car-actions">
             <button id="m-car" class="btn" aria-haspopup="dialog">Choose car <span aria-hidden="true">↗</span></button>
@@ -265,6 +365,7 @@ export class MainMenuUi {
 
     `;
     this.sim.setShowroomRendering(false);
+    if (modified && !cachedUrl) void this.refreshCarPortrait();
     const on = (id: string, action: () => void) => this.menuEl.querySelector(id)?.addEventListener('click', action);
     on('#m-race', () => this.openRaceFlow('race', 'm-race'));
     on('#m-drive', () => this.openRaceFlow('practice', 'm-drive'));
@@ -342,7 +443,10 @@ export class MainMenuUi {
     this.sim.setShowroomRendering(false);
     flow = new RaceFlow({
       backdrop, close, current: this.sim.event, defaults: this.sim.sessionConfig, entry, invite,
-      updateLivery: livery => this.sim.applySavedLivery(livery),
+      updateLivery: livery => {
+        this.sim.applySavedLivery(livery);
+        this.invalidateCarPortrait();
+      },
       workshop: {
         open: async (event, frame, paint) => {
           this.menuEl.style.visibility = 'hidden';
@@ -367,6 +471,7 @@ export class MainMenuUi {
           backdrop.removeEventListener('scroll', this.refreshWorkshopFrame, true);
           this.menuEl.style.visibility = '';
           this.observeShowroom(null);
+          void this.refreshCarPortrait();
         },
       },
       drive: (event, config, room) => {

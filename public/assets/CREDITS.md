@@ -106,3 +106,7 @@ The 27 additional driving routes use Tomislav Bacinger's [Formula 1 circuits](ht
 Land cover, water, roads, woodland and simplified building footprints use © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) via [OpenFreeMap](https://openfreemap.org/) and [OpenMapTiles](https://openmaptiles.org/). Relief is derived from [Mapzen Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) with [source credits](https://github.com/tilezen/joerd/blob/master/docs/attribution.md), smoothed and graded to the driving surfaces. Monaco's height profile and the separation of the two levels at Suzuka were manually adjusted. Building heights and tree distribution are illustrative.
 
 The derived map database is available under [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). For each id in [districts.json](circuits/districts.json), append `-buildings.json`, `-ground.webp`, `-relief.bin` or `-woodland.bin` to the id under `assets/circuits/`. The binary formats are described above. Building records contain x, z, width, depth, height and yaw in radians. Relief covers a 5,520 m square centred on the rounded midpoint of the route's bounding box.
+
+## Circuit measurements
+
+The Red Bull Ring model uses the 2.5 m gravel-strip width behind the exit kerbs at Turns 9 and 10 described in the [FIA's 2024 circuit update](https://www.fia.com/news/f1-ringing-changes-how-fia-finding-limit-red-bull-ring-thanks-key-circuit-updates). The model follows the simulated kerb endpoints. No survey, photography or LiDAR from the FIA is included.

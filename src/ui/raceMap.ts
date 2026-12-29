@@ -15,6 +15,8 @@ export class RaceMap {
     path: Path2D; sector: number; minX: number; maxX: number; minZ: number; maxZ: number;
   }> = [];
   private readonly route = new Path2D();
+  private readonly routePoints: Array<[number, number]> = [];
+  private readonly pitPoints: Array<[number, number]> = [];
   private overview?: HTMLCanvasElement;
   private readonly pit = new Path2D();
   private readonly sectors = [new Path2D(), new Path2D(), new Path2D()];
@@ -32,6 +34,7 @@ export class RaceMap {
     const first = track.samples[0];
     let previous = first;
     this.route.moveTo(first.pos.x, first.pos.z);
+    this.routePoints.push([first.pos.x, first.pos.z]);
     this.sectors[first.sector - 1].moveTo(first.pos.x, first.pos.z);
     for (let index = 0; index < track.samples.length; index++) {
       const sample = track.samples[index];
@@ -42,6 +45,7 @@ export class RaceMap {
       maxZ = Math.max(maxZ, z);
       if (index % 3 && sample.sector === previous.sector) continue;
       this.route.lineTo(x, z);
+      this.routePoints.push([x, z]);
       const sector = this.sectors[sample.sector - 1];
       if (sample.sector !== previous.sector) sector.moveTo(previous.pos.x, previous.pos.z);
       sector.lineTo(x, z);
@@ -74,6 +78,7 @@ export class RaceMap {
     track.pitLane.path?.forEach((point, index) => {
       if (index === 0) this.pit.moveTo(point.x, point.z);
       else this.pit.lineTo(point.x, point.z);
+      this.pitPoints.push([point.x, point.z]);
     });
 
     // Fit into the circular mask even when the extrema sit on a diagonal.
@@ -110,39 +115,40 @@ export class RaceMap {
       }
     }
     ctx.clearRect(0, 0, MAP_SIZE, MAP_SIZE);
-    // Cache only the static route. Guidance must remain underneath the finish.
-    const cacheable = view === 'overview' && !mobile && !showPit;
-    const cached = cacheable && this.overview;
-    if (cached) ctx.drawImage(cached, 0, 0);
+    ctx.globalAlpha = 1;
+    ctx.setLineDash([]);
+    ctx.lineJoin = ctx.lineCap = 'round';
+    const isOverview = view === 'overview' && !mobile;
+    if (isOverview) {
+      ctx.drawImage(this.ensureOverview(), 0, 0);
+      if (showPit && this.pitPoints.length > 1) {
+        this.strokePolyline(ctx, this.pitPoints, false, '#ffd381', 2.8, [6, 6]);
+      }
+    }
     ctx.save();
     ctx.translate(MAP_SIZE / 2, MAP_SIZE * (follow ? 0.64 : 0.5));
     if (follow) ctx.rotate(-angle);
     ctx.scale(scale, scale);
     ctx.translate(follow ? -player.position.x : -this.bounds.x, follow ? -player.position.z : -this.bounds.z);
     ctx.lineJoin = ctx.lineCap = 'round';
-    if (!cached) {
-      ctx.strokeStyle = mobile ? '#141219bc' : '#07121def';
-      ctx.lineWidth = (view === 'overview' ? 8 : mobile ? 12 : follow ? 17 : 12) * pixels;
+    if (!isOverview) {
+      ctx.strokeStyle = mobile ? 'rgba(20, 18, 25, 0.74)' : 'rgba(7, 18, 29, 0.94)';
+      ctx.lineWidth = (mobile ? 12 : follow ? 17 : 12) * pixels;
       ctx.stroke(route);
-      ctx.strokeStyle = mobile ? '#fcf2e2cc' : '#e8f1fb';
-      ctx.lineWidth = (view === 'overview' ? 4 : mobile ? 7 : follow ? 9 : 5) * pixels;
+      ctx.strokeStyle = mobile ? 'rgba(252, 242, 226, 0.8)' : '#e8f1fb';
+      ctx.lineWidth = (mobile ? 7 : follow ? 9 : 5) * pixels;
       ctx.stroke(route);
-      if (!mobile && view !== 'overview') {
+      if (!mobile) {
         ctx.strokeStyle = follow ? '#83dbea' : '#9de6ff';
         ctx.lineWidth = (follow ? 4 : 5) * pixels;
         ctx.stroke(highlight);
       }
       if (showPit || (follow && !mobile)) {
-        ctx.strokeStyle = showPit ? '#ffd381' : '#9eafc7b0';
+        ctx.strokeStyle = showPit ? '#ffd381' : 'rgba(158, 175, 199, 0.69)';
         ctx.lineWidth = 2.8 * pixels;
         ctx.setLineDash([6 * pixels, 6 * pixels]);
         ctx.stroke(this.pit);
         ctx.setLineDash([]);
-      }
-      if (cacheable) {
-        this.overview = document.createElement('canvas');
-        this.overview.width = this.overview.height = MAP_SIZE;
-        this.overview.getContext('2d')!.drawImage(this.canvas, 0, 0);
       }
     }
 
@@ -175,12 +181,49 @@ export class RaceMap {
     ctx.lineTo(0, 4);
     ctx.lineTo(-8, 8);
     ctx.closePath();
-    ctx.fillStyle = mobile || view !== 'auto' ? '#ff5961' : '#d2ff76';
+    ctx.fillStyle = mobile || view !== 'auto' ? '#e02830' : '#f4f6f9';
     ctx.fill();
-    ctx.strokeStyle = '#0d1a20';
+    ctx.strokeStyle = '#090b0f';
     ctx.lineWidth = 2.6;
     ctx.stroke();
     ctx.restore();
+  }
+
+  private strokePolyline(
+    ctx: CanvasRenderingContext2D,
+    points: readonly (readonly [number, number])[],
+    closed: boolean,
+    color: string,
+    lineWidth: number,
+    dash: number[] = [],
+  ): void {
+    if (points.length < 2) return;
+    const { x: bx, z: bz, scale } = this.bounds;
+    const half = MAP_SIZE * 0.5;
+    ctx.beginPath();
+    ctx.moveTo(half + (points[0][0] - bx) * scale, half + (points[0][1] - bz) * scale);
+    for (let i = 1; i < points.length; i++) {
+      ctx.lineTo(half + (points[i][0] - bx) * scale, half + (points[i][1] - bz) * scale);
+    }
+    if (closed) ctx.closePath();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = lineWidth;
+    ctx.lineJoin = ctx.lineCap = 'round';
+    ctx.setLineDash(dash);
+    ctx.stroke();
+    if (dash.length) ctx.setLineDash([]);
+  }
+
+  private ensureOverview(): HTMLCanvasElement {
+    if (this.overview) return this.overview;
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = MAP_SIZE;
+    const octx = canvas.getContext('2d')!;
+    // Render the static overview directly in 1:1 pixel space (no Path2D / self-readback / tiny CTM scale).
+    this.strokePolyline(octx, this.routePoints, true, 'rgba(6, 8, 12, 0.92)', 10);
+    this.strokePolyline(octx, this.routePoints, true, '#f4f6f9', 4.8);
+    this.overview = canvas;
+    return canvas;
   }
 
   private drawFinish(pixels: number): void {

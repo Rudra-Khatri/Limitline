@@ -1,3 +1,4 @@
+import { PitPilot, PitBroadcast } from './pitPilot';
 import { interpolatePose } from './renderPose';
 import { loadSurfaces } from '../graphics/realSurfaces';
 import { prepareSectorDetail } from '../track/sectorDetail';
@@ -43,6 +44,7 @@ import type {
 import { CameraSystem } from '../graphics/cameraSystem';
 import { loadCameraProfiles, readProfiles, type SavedCameraProfiles } from '../graphics/cameraProfiles';
 import { loadImportedCar, type CarVisualFactory } from '../graphics/importedCar';
+import { OpponentView } from '../graphics/opponentView';
 import { DetailedVehicleVisual } from '../graphics/carConceptVisual';
 import {
   getInitialGraphicsSettings,
@@ -64,7 +66,7 @@ import { Replay, replayCar } from '../video/replay';
 import { DEFAULT_PHOTO, type PhotoSettings } from '../graphics/photoSettings';
 import { TyreMarks } from '../graphics/tyreMarks';
 import { PitCrew } from '../graphics/pitCrew';
-import type { Livery } from '../graphics/livery';
+import { hasWorkshopModifications, type Livery } from '../graphics/livery';
 import { SimRenderer } from '../graphics/renderer';
 import { isPhoneViewport } from '../ui/viewport';
 import { loadGroundCoverTexture } from '../graphics/textureGenerator';
@@ -77,10 +79,11 @@ import { PHYSICS_DT, VehiclePhysics } from '../physics/vehiclePhysics';
 import { TelemetryRecorder } from '../telemetry/telemetryRecorder';
 import { DriveReport } from '../telemetry/driveReport';
 import { LapProgress } from '../track/lapProgress';
+import { batchTrackside } from '../track/staticBatches';
 import { allWheelsBeyondTrack, LapTimingState, LapTimingSystem } from '../track/lapTiming';
 import { loadSpaLandscape } from '../track/spaTerrain';
 import { buildSpaScene, type BuiltTrackObjects } from '../track/trackBuilder';
-import { PIT_BOX_OFFSET, TrackSpline } from '../track/trackSpline';
+import { TrackSpline } from '../track/trackSpline';
 import { DEFAULT_RACE_EVENT, eventFor, vehicleStorageKey, type RaceEvent } from './raceEvents';
 import { buildGrid, DEFAULT_TEAM, DRIVERS, getGridOffset, TEAMS } from './grid';
 import { PIT_WHEEL_OFF, PIT_WHEEL_ON, PitStop, type PitPhase } from './pitStop';
@@ -291,10 +294,11 @@ export class Simulator {
   };
   private readonly traffic: VehiclePhysics[] = [];
   private readonly wakeField: VehiclePhysics[] = [];
+  private readonly aiEnvironment = { wetness: 0, pitDriving: false, slipstreamFactor: 0, pitSpeedLimitMs: 0 };
   private readonly wakeFactors: number[] = [];
   private readonly racePits: PitStop[] = [];
   private readonly servicingTeams = new Set<number>();
-  private readonly pitEntrants: { pit: PitStop; car: VehiclePhysics }[] = [];
+  private readonly pitEntrants: PitStop[] = [];
 
   private readonly busyBox = (pit: PitStop) => {
     for (const other of this.racePits) {
@@ -322,6 +326,9 @@ export class Simulator {
   private playerRetired = false;
   private checkeredAt?: number;
   private playerStint?: StintPlan;
+  private readonly opponentView = new OpponentView();
+  private readonly pitCamera = new PitBroadcast();
+  private pitPilot = new PitPilot();
   private playerPit = new PitStop(DEFAULT_TEAM);
   private playerSteward = new RaceSteward();
   private readonly pitCrews = new Map<number, PitCrew>();
@@ -541,7 +548,10 @@ export class Simulator {
     sim.hudPreferences = resolveHudPreferences(hudPrefs);
     sim.hudLayout = resolveHudLayout(hudLayout);
     sim.cameraSystem.profiles = loadCameraProfiles(views, sim.cameraSystem.order);
-    if (livery) sim.previewLivery(livery);
+    if (livery) {
+      sim.previewLivery(livery);
+      await sim.playerVisual.waitForLivery().catch(() => {});
+    }
     return sim;
   }
 
@@ -762,9 +772,11 @@ export class Simulator {
     // Keep authored trees and their saved edit indices on Studio tracks.
     const regionalGroves = !studio && !!circuit.landscape && !circuit.landscape.region;
     await step('Loading terrain and circuit textures');
-    const [cover, landscape] = await Promise.all([
+    const planting = studio ? studio.project.forest : circuit.club?.forest;
+    const [cover, landscape, forestAtlas] = await Promise.all([
       loadGroundCoverTexture(),
       mappedLandscape ? loadSpaLandscape(circuit.landscape, regionalGroves) : undefined,
+      planting || mappedLandscape ? import('../track/forestCards').then(m => m.loadForestAtlas(circuit.landscape?.id,planting?.style)) : undefined,
       this.renderer.prepareTrackAtmosphere(),
       loadSurfaces(),
       (circuit.landscape || circuit.club) && prepareVenueModels(circuit.landscape?.id ?? circuit.id),
@@ -773,16 +785,16 @@ export class Simulator {
     await step('Building the track and its scenery');
     const studioAssets = studio && await import('../studio/assets');
     const models = studio && studioAssets && (this.studioModels = new studioAssets.StudioModels(studio.assets));
-    const excludedStudioProps = new Set(['pine', 'oak', 'birch', 'house', 'building']);
-    const studioProps = studio ? studio.project.props.filter(prop => !excludedStudioProps.has(prop.assetId)) : [];
+    const studioProps = studio?.project.props ?? [];
     const sizes = models && studio ? new Map(await Promise.all(
       [...new Set(studioProps.map(prop => prop.assetId))].map(async id => [id, (await models.get(id, 100)).footprint] as const),
     )) : undefined;
     const scene = buildSpaScene(this.track, cover, landscape, circuit.club, studio && {
       name: circuit.name.toUpperCase(), finish: studio.project.finish, venueScenery: studio.project.venueScenery, grass: studio.project.grass,
-      forest: undefined, props: studioProps, sizes,
+      forest: studio.project.forest, props: studioProps, sizes,
       assetName: id => studioAssets!.describeAsset(id, studio.assets).name,
-    }, undefined, this.renderer.foliageLight);
+      lines: studio.project.lines,
+    }, forestAtlas, this.renderer.foliageLight);
     let updateSectors;
     try {
       if (models && studioAssets && studio) {
@@ -790,6 +802,7 @@ export class Simulator {
         const props = studioProps.filter(prop => !scene.scenery.blocked.has(`prop:${prop.id}`));
         await studioAssets.addStudioScenery(scene.tracksideGroup, props, models,
           prop => propGroundHeight(this.track, scene.terrainHeight, prop.x, prop.z), (x,z)=>propGroundHeight(this.track,scene.terrainHeight,x,z));
+        batchTrackside(scene.tracksideGroup);
       }
       updateSectors = await prepareSectorDetail(scene.root);
       if (this.disposed) throw new Error('Circuit unloaded during preparation');
@@ -806,7 +819,7 @@ export class Simulator {
     };
     this.woodlandNodes = [];
     scene.root.traverse(node => {
-      if (node.name === 'Circuit woodland' || node.name === 'Forest shells' || node.name === 'Forest edge trees') {
+      if (node.name === 'Layered woodland' || node.name === 'Circuit woodland' || node.name === 'Forest shells' || node.name === 'Forest edge trees') {
         this.woodlandNodes.push(node);
       }
     });
@@ -896,6 +909,7 @@ export class Simulator {
     this.particles.reset();
     this.sparks.reset();
     this.tyreMarks.reset();
+    this.track.evolution.reset(this.event.circuit.studio?.project.finish);
     this.sessionConfig = { ...config };
     this.mode = config.mode;
     this.paused = false;
@@ -911,6 +925,8 @@ export class Simulator {
     this.sessionLaps = [];
     const roomSlot = this.room?.state.players.find(driver => driver.id === this.room?.state.self)?.slot;
     const team = clamp(roomSlot ?? config.team ?? DEFAULT_TEAM, 0, TEAMS.length - 1);
+    this.pitPilot = new PitPilot();
+    this.rolloverSeconds = 0;
     this.playerPit = new PitStop(team);
     this.playerSteward = new RaceSteward();
     this.clearPitVisuals();
@@ -1011,7 +1027,6 @@ export class Simulator {
         const start = this.placeFlyingCar(this.playerPhysics, 0);
         this.timing.reset(start, this.playerPhysics.telemetry.time, true);
         this.raceStartPhase = 'idle';
-        this.setStartingLights(0);
       } else {
         this.startRaceLights(this.placeGridCar(this.playerPhysics, pSlot));
       }
@@ -1040,7 +1055,6 @@ export class Simulator {
       this.timing.reset(startS, this.playerPhysics.telemetry.time, true);
       this.raceStartPhase = 'idle';
       if (pitTest) this.requestPitStop(this.playerPhysics.setup.tyreCompound === 'hard' ? 'medium' : 'hard');
-      this.setStartingLights(0);
     }
 
     this.cameraSystem.setMode(this.cameraSystem.defaultMode);
@@ -1054,7 +1068,6 @@ export class Simulator {
     this.raceStartPhase = 'lights';
     this.lightsTimer = 0;
     this.lightsLit = 0;
-    this.setStartingLights(0);
   }
 
   private advanceStartingLights(room: MultiplayerClient | null): void {
@@ -1066,10 +1079,7 @@ export class Simulator {
       this.sessionStartedAt = this.playerPhysics.telemetry.time;
     }
     const lit = this.lightsTimer < 0 || this.raceStartPhase === 'racing' ? 0 : Math.min(5, 1 + Math.floor(this.lightsTimer / 0.75));
-    if (lit !== this.lightsLit) {
-      this.lightsLit = lit;
-      this.setStartingLights(lit);
-    }
+    this.lightsLit = lit;
   }
 
   private placeFlyingCar(car: VehiclePhysics, slot: number): number {
@@ -1154,15 +1164,18 @@ export class Simulator {
     const s = this.playerPit.raceStation(this.track, this.playerPhysics.telemetry.trackS);
     const pitActive = this.playerPit.station !== undefined ||
       ['approach', 'service', 'exit'].includes(this.playerPit.phase);
-    if (pitActive) {
-      if (!manual || !this.track.usesModelSurface || this.playerPit.phase === 'service') return;
+    if (pitActive && manual) {
+      if (!this.track.usesModelSurface || this.playerPit.phase === 'service') return;
       const t = this.playerPhysics.telemetry;
       if (this.track.queryGround(t.position.x, t.position.z, t.trackS, undefined,
           t.position.y - this.playerPhysics.restCgHeight).surface === 'pitlane' &&
           t.wheels.some(wheel => wheel.grounded)) return;
+    }
+    if (pitActive) {
       this.playerPit.phase = 'idle';
       this.playerPit.station = undefined;
     }
+    this.pitPilot.active = false;
     // Recover at the same race station, including across the pit timing line.
     const gs = this.track.getInterpolatedAtS(s);
     const yaw = Math.atan2(-gs.tangent.x, -gs.tangent.z);
@@ -1283,14 +1296,22 @@ export class Simulator {
     for (let i = 0; i < video.cars.length; i++) {
       const car = video.cars[i];
       this.replay.sample(time, i, car);
-      const visual = i === 0 ? this.playerVisual : this.aiCars[i - 1].visual;
-      visual.updateFromTelemetry(car, 0, this.boundVisualGroundQuery, video.exporting || this.graphicsSettings.shadowQuality > 0, false, car.spin);
+      if (i === 0) this.playerVisual.updateFromTelemetry(car, 0, this.boundVisualGroundQuery, video.exporting || this.graphicsSettings.shadowQuality > 0, false, car.spin);
     }
     const player = video.cars[0];
     this.renderPlayerPosition.copy(player.position);
     this.renderPlayerOrientation.copy(player.orientation);
     this.photoPose.settings = settings;
     this.updatePhotoCamera(player);
+    this.opponentView.begin(this.renderer.camera);
+    for (let i = 1; i < video.cars.length; i++) {
+      this.opponentView.consider(this.aiCars[i - 1].visual, video.cars[i].position);
+    }
+    for (let i = 1; i < video.cars.length; i++) {
+      const car = video.cars[i];
+      this.opponentView.update(this.aiCars[i - 1].visual, car, 0, this.boundVisualGroundQuery,
+        video.exporting || this.graphicsSettings.shadowQuality > 0, car.spin);
+    }
     this.renderer.setVideoTime(time);
     this.renderer.updateSunShadowTarget(player.position);
     scene.lighting.update(this.renderPlayerPosition, this.renderPlayerOrientation);
@@ -1593,16 +1614,36 @@ export class Simulator {
     this.workshopPreview = undefined;
   }
 
-  public closeWorkshop(): void {
-    ++this.workshopRequest;
+  private restoreWorkshopTextureFilters(): void {
     for (const [texture, anisotropy] of this.workshopTextureFilters) {
       texture.anisotropy = anisotropy;
       texture.needsUpdate = true;
     }
     this.workshopTextureFilters.clear();
+  }
+
+  public closeWorkshop(): void {
+    ++this.workshopRequest;
+    this.restoreWorkshopTextureFilters();
     this.removeWorkshopCar();
     this.playerVisual.root.visible = true;
     this.previewLivery(this.livery);
+  }
+
+  public async captureCarPortrait(): Promise<Blob | null> {
+    if (!hasWorkshopModifications(this.livery) || this.mode !== 'menu' || this.renderer.isWorkshopActive || this.disposed) {
+      return null;
+    }
+    await this.playerVisual.waitForLivery().catch(() => {});
+    if (!hasWorkshopModifications(this.livery) || this.mode !== 'menu' || this.renderer.isWorkshopActive || this.disposed) {
+      return null;
+    }
+    this.sharpenWorkshopTextures(this.playerVisual);
+    try {
+      return await this.renderer.captureCarPortrait(this.playerVisual.root);
+    } finally {
+      this.restoreWorkshopTextureFilters();
+    }
   }
 
   public previewLivery(livery: Livery | null, team?: number): void {
@@ -1664,9 +1705,6 @@ export class Simulator {
     this.trackScene?.updateFoliageView(this.renderer.camera, performance.now() * 0.001, this.graphicsSettings.tracksideDetail, isPhoneViewport(), resolveGrassQuality(this.graphicsSettings));
   }
 
-  private setStartingLights(litCount: number): void {
-    this.trackScene?.startingLightMats.forEach((material, i) => material.color.setHex(i < litCount ? 0xff1100 : 0x240505));
-  }
 
   private clearAiCars(): void {
     for (const ai of this.aiCars) {
@@ -1872,7 +1910,7 @@ export class Simulator {
         const stops = this.playerPit.stops;
         const priorService = this.playerPit.serviceProgress;
         const pitControls = this.playerRetired || this.raceStartPhase === 'lights' ? undefined :
-          this.playerPit.update(this.playerPhysics, this.track, PHYSICS_DT, false, this.playerSteward.timePenalty,
+          this.pitPilot.update(this.playerPit, this.playerPhysics, this.track, PHYSICS_DT, this.playerSteward.timePenalty,
             busyBox(this.playerPit), wakeCars, wetness);
         if (this.playerPit.stops !== stops) {
           this.playerStint?.service(this.playerPhysics, this.timing.progress.distance / this.track.totalLength);
@@ -1880,11 +1918,13 @@ export class Simulator {
         }
         if (pitPhase === 'service') this.sound.pitServiceCue(priorService, this.playerPit.serviceProgress);
         if (pitPhase === 'requested' && this.playerPit.phase === 'approach' && !this.playerPhysics.pitLimiterActive) {
-          this.radio('Make sure your pit limiter is on.', 'radio-limiter');
+          this.radio('Pit assist active. Approaching the box.');
         } else if (pitPhase === 'approach' && this.playerPit.phase === 'requested') {
           this.radio('Box missed. Continue through the pit lane and try next lap.');
         } else if (pitPhase === 'service' && this.playerPit.phase === 'exit') {
-          this.radio('Watch the white line.', 'radio-exit');
+          this.radio('Stop complete. Returning to the track.');
+        } else if (pitPhase === 'exit' && this.playerPit.phase === 'idle') {
+          this.radio('Pit exit clear. You have control.');
         }
         if (this.playerPit.takeExitLineCut() && !ownerBoost) {
           if (this.mode === 'race' || this.mode === 'multiplayer') {
@@ -1921,7 +1961,6 @@ export class Simulator {
         if (pitControls) this.playerPhysics.assists.autoGears = true;
         this.playerPhysics.step(
           pitControls ?? (staging ? { ...playerControls, steer: 0, autoReverse: false, gridHold: true }
-            : this.playerPit.station !== undefined ? { ...playerControls, autoReverse: false }
             : launchTime !== undefined && launchTime < 4 ? { ...playerControls, raceLaunch: true } : playerControls),
           this.boundGroundQuery,
           {
@@ -1937,14 +1976,18 @@ export class Simulator {
           },
           PHYSICS_DT
         );
+        if (!staging && !this.playerRetired) {
+          const car = this.playerPhysics.telemetry;
+          this.track.evolution.pass(car,this.track.getSampleAtS(car.trackS).width,PHYSICS_DT,wetness);
+        }
         this.cameraSystem.sampleRoad(this.playerPhysics.telemetry);
         this.playerPhysics.assists.autoGears = autoGears;
         if (!this.paused && !this.playerRetired) this.input.updateHaptics(this.playerPhysics.telemetry);
-        if (!staging && !pitControls && !this.playerRetired) {
-          const { orientation, speedMs } = this.playerPhysics.telemetry;
+        if (!staging && !this.playerRetired) {
+          const { orientation } = this.playerPhysics.telemetry;
           const upY = 1 - 2 * (orientation.x ** 2 + orientation.z ** 2);
-          this.rolloverSeconds = upY < -0.35 && speedMs < 3 ? this.rolloverSeconds + PHYSICS_DT : 0;
-          if (this.rolloverSeconds >= 1.25) {
+          this.rolloverSeconds = upY < -0.35 ? this.rolloverSeconds + PHYSICS_DT : 0;
+          if (this.rolloverSeconds >= 1.65) {
             this.resetPlayerToTrack();
           }
         }
@@ -1964,7 +2007,7 @@ export class Simulator {
             }
           }
           const before = ai.pit.stops;
-          const pit = running || ai.pit.station !== undefined
+          const pit = ai.pit.phase !== 'idle' && (running || ai.pit.station !== undefined)
             ? ai.pit.update(ai.physics, this.track, PHYSICS_DT, true, ai.steward.timePenalty,
               busyBox(ai.pit), trafficCars, wetness)
             : undefined;
@@ -1973,24 +2016,21 @@ export class Simulator {
             this.applyPitResult(ai.physics, ai.visual, ai.pit, ai.steward);
           }
           const aiStart = report && !pit ? performance.now() : 0;
-          const aiControls = pit ?? ai.driver.computeInputs(ai.physics, this.track, trafficCars, PHYSICS_DT, wetness, launchTime, ai.pit.phase === 'requested');
+          const aiControls = pit ?? ai.driver.computeRaceInputs(ai.physics, this.track, trafficCars, PHYSICS_DT, wetness, launchTime, ai.pit.phase === 'requested');
           if (report && !pit) aiMs += performance.now() - aiStart;
           // Only the last substep brackets this frame's render time.
           if (finalStep) {
             ai.previousPosition.copy(ai.physics.position);
             ai.previousOrientation.copy(ai.physics.orientation);
           }
-          ai.physics.step(
-            aiControls,
-            this.boundGroundQuery,
-            {
-              wetness,
-              pitDriving: Boolean(pit),
-              slipstreamFactor: wakes[index + 1],
-              pitSpeedLimitMs: this.track.pitLane.speedLimitMs,
-            },
-            PHYSICS_DT
-          );
+          const env = this.aiEnvironment;
+          env.wetness = wetness;
+          env.pitDriving = Boolean(pit);
+          env.slipstreamFactor = wakes[index + 1];
+          env.pitSpeedLimitMs = this.track.pitLane.speedLimitMs;
+          ai.physics.step(aiControls, this.boundGroundQuery, env, PHYSICS_DT);
+          const car = ai.physics.telemetry;
+          this.track.evolution.pass(car,this.track.getSampleAtS(car.trackS).width,PHYSICS_DT,wetness);
         }
 
         // Online vehicles use delayed snapshots for display and drafting. Only cars
@@ -2131,30 +2171,20 @@ export class Simulator {
 
       // One crew and one release signal per team, including during a double-stack.
       const activeCrews = this.servicingTeams, entrants = this.pitEntrants;
+      for (const team of activeCrews) this.trackScene?.setReleaseLight(team,'off');
       activeCrews.clear();
-      entrants.length = this.aiCars.length + Number(!this.playerRetired);
-      for (let i = 0; i < entrants.length; i++) {
-        const ai = this.aiCars[i];
-        const entry = entrants[i] ??= { pit: this.playerPit, car: this.playerPhysics };
-        entry.pit = ai?.pit ?? this.playerPit;
-        entry.car = ai?.physics ?? this.playerPhysics;
-      }
-      for (const { pit } of entrants) this.trackScene?.setReleaseLight(pit.team, 'off');
-      entrants.sort((a, b) => Number(b.pit.phase === 'service') - Number(a.pit.phase === 'service') ||
-        Number(b.pit.phase === 'exit') - Number(a.pit.phase === 'exit'));
-      for (const { pit, car } of entrants) {
-        if (!activeCrews.has(pit.team) && this.updatePitCrew(pit, car)) activeCrews.add(pit.team);
+      entrants.length = 0;
+      if (!this.playerRetired && this.playerPit.station !== undefined) entrants.push(this.playerPit);
+      for (const ai of this.aiCars) if (ai.pit.station !== undefined) entrants.push(ai.pit);
+      if (entrants.length > 1) entrants.sort((a,b) => Number(b.phase === 'service') - Number(a.phase === 'service') ||
+        Number(b.phase === 'exit') - Number(a.phase === 'exit'));
+      for (const pit of entrants) {
+        if (!activeCrews.has(pit.team) && this.updatePitCrew(pit)) activeCrews.add(pit.team);
       }
 
       if (room?.connected) {
         room.publish(capturePose(pt, this.playerRaceLap, this.playerCrossedStart, playerRaceS,
           this.playerPhysics.setup.tyreCompound, this.playerSteward.timePenalty));
-      }
-      if (room) {
-        for (const remote of this.remoteCars.values()) {
-          remote.visual.updateFromTelemetry(remote.physics.telemetry, remote.poseFresh ? dt : 0,
-            this.boundVisualGroundQuery, this.graphicsSettings.shadowQuality > 0);
-        }
       }
 
       const fraction = clamp(this.physicsAccumulator / PHYSICS_DT, 0, 1);
@@ -2170,9 +2200,6 @@ export class Simulator {
         visualState.position = position;
         visualState.orientation = orientation;
         position.y += lift;
-        const distant = position.distanceToSquared(this.renderer.camera.position) > 100 ** 2;
-        ai.visual.updateFromTelemetry(visualState, Math.min(dt, 36 * PHYSICS_DT),
-          this.boundVisualGroundQuery, this.graphicsSettings.shadowQuality > 0, distant);
       }
       const showTyreMarks = resolveTyreMarksEnabled(this.graphicsSettings);
       if (this.tyreMarks.mesh.visible && !showTyreMarks) this.tyreMarks.breakTrails();
@@ -2237,7 +2264,21 @@ export class Simulator {
     if (this.photoPose) this.updatePhotoCamera();
     else views.update(this.renderer.camera, renderPlayer, this.track, simulate ? renderDt : 0);
     const camera = this.renderer.camera;
-    const cameraMode = views.mode;
+    const broadcast = this.pitPilot.active && !this.photoPose && !preview && !this.playerRetired;
+    if (broadcast) this.pitCamera.update(camera, this.playerPit, this.track, renderPlayer, simulate ? renderDt : 0);
+    else this.pitCamera.reset();
+    this.opponentView.begin(camera);
+    for (const ai of this.aiCars) this.opponentView.consider(ai.visual, ai.renderTelemetry.position);
+    for (const remote of this.remoteCars.values()) this.opponentView.consider(remote.visual, remote.physics.telemetry.position);
+    const shadows = this.graphicsSettings.shadowQuality > 0;
+    for (const ai of this.aiCars) {
+      this.opponentView.update(ai.visual, ai.renderTelemetry, simulate ? renderDt : 0, this.boundVisualGroundQuery, shadows);
+    }
+    for (const remote of this.remoteCars.values()) {
+      this.opponentView.update(remote.visual, remote.physics.telemetry, simulate && remote.poseFresh ? dt : 0,
+        this.boundVisualGroundQuery, shadows);
+    }
+    const cameraMode = broadcast ? 'trackside' : views.mode;
     if (simulate) {
       this.debris.render();
       const fxQuality = this.graphicsSettings.effectsQuality;
@@ -2262,7 +2303,7 @@ export class Simulator {
       const audio = this.audioScene;
       audio.position = camera.position;
       audio.right.setFromMatrixColumn(camera.matrixWorld, 0);
-      audio.velocity = cameraMode === 'trackside' || cameraMode === 'free' ? this.stationaryAudioListener : player.velocity;
+      audio.velocity = !broadcast && (cameraMode === 'trackside' || cameraMode === 'free') ? this.stationaryAudioListener : player.velocity;
       audio.wetness = this.sessionConfig.wetness;
       audio.drivenSpeed = Math.abs(player.wheels[2].wheelSpeedMs + player.wheels[3].wheelSpeedMs) * .5;
       let count = 0;
@@ -2279,14 +2320,12 @@ export class Simulator {
     this.trackScene?.updateFoliageView(this.renderer.camera, this.photoPose?.timeSec ?? preview?.time ?? performance.now() * 0.001,
       this.photoPose ? 2 : this.graphicsSettings.tracksideDetail, isPhoneViewport(),
       this.photoPose ? 2 : resolveGrassQuality(this.graphicsSettings));
-    // Estimate local shaded vs sunlit track sectors (Monaco tunnel, Suzuka crossover, low ground shade).
+    // Estimate local shaded vs sunlit track sectors (Suzuka crossover, wet overcast shade).
     const venueId = this.event.circuit.landscape?.id;
     const s = player.trackS;
-    const inTunnel = venueId === 'district-04'
-      ? smoothstep(1590, 1630, s) * (1 - smoothstep(1860, 1900, s))
-      : venueId === 'district-05'
-        ? smoothstep(4620, 4645, s) * (1 - smoothstep(4735, 4760, s))
-        : 0;
+    const inTunnel = venueId === 'district-05'
+      ? smoothstep(4620, 4645, s) * (1 - smoothstep(4735, 4760, s))
+      : 0;
     this.renderer.updateEyeAdaptation(dt, Math.max(inTunnel, this.sessionConfig.wetness * 0.25));
     if (preview) {
       this.renderer.drawCameraPreview();
@@ -2520,7 +2559,7 @@ export class Simulator {
     return lift;
   }
 
-  private updatePitCrew(pit: PitStop, car: VehiclePhysics): boolean {
+  private updatePitCrew(pit: PitStop): boolean {
     const box = this.track.getPitBoxDistance(pit.team);
     const gap = box - (pit.station ?? 0);
     const service = pit.phase === 'service';
@@ -2535,13 +2574,10 @@ export class Simulator {
       this.pitCrews.set(pit.team, crew);
       this.renderer.getTrackRoot().add(crew.root);
     }
-    const mark = this.track.getPitStation(box, this.track.pitLane.boxOffset ?? PIT_BOX_OFFSET)!;
-    const t = car.telemetry;
-    const origin = service ? t.position : mark.position;
-    const q = t.orientation;
-    const yaw = service ? Math.atan2(2 * (q.w * q.y + q.x * q.z), 1 - 2 * (q.y ** 2 + q.x ** 2)) : mark.yaw;
-    crew.update({ x: origin.x, z: origin.z, y: this.boundVisualGroundQuery(origin.x, origin.z).groundY },
-      yaw, service ? pit.serviceProgress : exiting ? 1 : 0, pit.compound, pit.removedCompound);
+    const mark = this.track.getPitBoxPose(pit.team);
+    const {x,z} = mark.position;
+    crew.update({x,z,y:this.boundVisualGroundQuery(x,z).groundY}, mark.yaw,
+      service ? pit.serviceProgress : exiting ? 1 : 0, pit.compound, pit.removedCompound, this.track.pitSide);
     this.trackScene?.setReleaseLight(pit.team, exiting && pit.wait !== 'release' ? 'green' : 'red');
     return true;
   }
@@ -2559,6 +2595,12 @@ export class Simulator {
     const t = this.playerPhysics.telemetry;
     const limit = Math.round(this.track.pitLane.speedLimitMs * 3.6);
     const speed = `${Math.round(t.speedKmh)} / ${limit} km/h`;
+    if (this.pitPilot.active) {
+      if (pit.phase === 'requested') return 'Pit assist · Taking pit entry';
+      if (pit.phase === 'exit') return 'Pit assist · Returning to track';
+      const remaining = this.track.getPitBoxDistance(pit.team) - (pit.station ?? 0);
+      return `Pit assist · Box ${pit.team+1} in ${Math.max(0,Math.round(remaining))} m · ${speed}`;
+    }
     const limiter = t.pitLimiterActive ? '' : ` · Limiter [${this.input.getPrompts().pitLimiter}]`;
     const pastLimit = pit.station !== undefined && pit.station >= (this.track.pitLane.speedControl?.[1] ?? this.track.pitLength);
     if (pit.phase === 'idle') return pastLimit ? 'Stay right of the blend line' : `Pit lane · ${speed}${limiter}`;
@@ -2568,7 +2610,7 @@ export class Simulator {
       }
       const remaining = forwardDistance(t.trackS, this.track.pitLane.entryS, this.track.totalLength);
       if (remaining <= 35 || t.trackS >= this.track.pitLane.entryS && t.trackS < this.track.pitLane.entryS + 80) {
-        return 'Take the marked pit entry on the right';
+        return 'Pit assist · Approaching entry';
       }
       const needsCompound = this.mode === 'race' && this.sessionConfig.raceLaps > SPRINT_LAPS && !this.playerSteward.tyreRuleMet &&
         pit.compound === this.playerPhysics.setup.tyreCompound;

@@ -46,6 +46,7 @@ export interface GroundSample {
   pitLimited?: boolean;
   pitEntry?: boolean;
   kerbBumpM: number;
+  kerbSpacingM?: number;
   pavementM?: number; // small-scale relief above the macroscopic road plane
   trackS: number;
   trackOffset: number;
@@ -143,6 +144,8 @@ export class VehiclePhysics {
   // Flags & damage
   public pitLimiterActive = false;
   private manualPitLimiter = false;
+  private pitThrottle = 1;
+  private pitBrake = 0;
   public damage = {
     panels: [0, 0, 0, 0, 0, 0],
     frontWing: 0,
@@ -323,6 +326,8 @@ export class VehiclePhysics {
         tyre.relaxedSlipAngle = 0;
       }
     }
+    this.pitThrottle = 1;
+    this.pitBrake = 0;
     this.pitLimiterActive = false;
     this.manualPitLimiter = false;
     this.trackS = trackS;
@@ -407,6 +412,16 @@ export class VehiclePhysics {
       const speed = vec3Dot(this.velocity, n) + vec3Dot(this.tmpVecC, n);
       const reaction = Math.max(0, this.spec.bumpStopStiffness * depth - 12000 * speed);
       vec3Set(this.tmpVecA, n.x * reaction, n.y * reaction, n.z * reaction);
+      if (this.chassisUp.y < 0) {
+        // Sliding friction at the actual roof contact, including rotational velocity.
+        const x = this.velocity.x + this.tmpVecC.x - speed*n.x;
+        const y = this.velocity.y + this.tmpVecC.y - speed*n.y;
+        const z = this.velocity.z + this.tmpVecC.z - speed*n.z;
+        const friction = 0.48 * reaction / Math.max(1, Math.hypot(x,y,z));
+        this.tmpVecA.x -= friction*x;
+        this.tmpVecA.y -= friction*y;
+        this.tmpVecA.z -= friction*z;
+      }
       vec3Cross(this.tmpVecC, this.tmpVecB, this.tmpVecA);
       this.tmpForceWorld.x += this.tmpVecA.x;
       this.tmpForceWorld.y += this.tmpVecA.y;
@@ -528,7 +543,7 @@ export class VehiclePhysics {
     let targetSteerAngle = steerNorm * maxLock * keyboardLockScale;
     const rawSteerAssist = pitDriving ? 0 : clamp(this.assists.steeringAssist, 0, 1);
     const manualGt = !pitDriving && inputs.keyboardSteering !== undefined;
-    if (manualGt) targetSteerAngle = gtRoadWheelRequest(steerNorm, maxLock, speedMs, speedForward, !!inputs.keyboardSteering, this.telemetry.wheels);
+    if (manualGt) targetSteerAngle = gtRoadWheelRequest(steerNorm, maxLock, speedMs, speedForward, !!inputs.keyboardSteering, this.telemetry.wheels, inputs.brake);
 
     const requestedSteerRad = targetSteerAngle;
     // A manual rack deflects under the front tyres' self-aligning moments.
@@ -572,7 +587,8 @@ export class VehiclePhysics {
       // Bound road-wheel speed smoothly on fast reversals. Keep the full
       // requested angle and free the rack when catching an actual slide.
       const reversing = targetSteerAngle * this.prevSteerAngleRad < 0;
-      const maxRate = reversing ? 1.55 : turningIn ? 0.85 : 1.35;
+      const trail = smoothstep(0.15, 0.65, inputs.brake) * smoothstep(0.32, 0.85, Math.abs(steerNorm));
+      const maxRate = reversing ? 1.55 : turningIn ? 0.85 + 0.15 * trail : 1.35;
       const stepLimit = dt * (maxRate + 1.25 * (1 - smoothstep(5, 30, speedForward)));
       const blend = smoothstep(5, 15, speedForward) * (1 - slideRecovery);
       rackStep += blend * (stepLimit * Math.tanh(rackStep / stepLimit) - rackStep);
@@ -700,6 +716,20 @@ export class VehiclePhysics {
       brakeCmd = throttleCmd;
       throttleCmd = reverseThrottle;
     }
+    // Smooth the governor on both sides of the timing loop. Keep the
+    // driver's brake and reverse independent of the forward speed target.
+    const governing = this.pitLimiterActive && this.powertrain.gear > 0 && !env.pitDriving;
+    const excessPit = speedMs - (env.pitSpeedLimitMs ?? 80/3.6);
+    const launchCap = 0.36 + 0.54*smoothstep(2,16,speedMs);
+    const cap = governing ? launchCap * (1-smoothstep(-1.3,-0.04,excessPit)) : 1;
+    const brakeTarget = governing ? 0.32*smoothstep(0.1,4,excessPit) : 0;
+    this.pitBrake += (brakeTarget-this.pitBrake)*(1-Math.exp(-dt*9));
+    if (governing || this.pitThrottle < 1) {
+      const target = governing ? Math.min(cap, throttleCmd) : 1;
+      this.pitThrottle = Math.min(cap, this.pitThrottle + clamp(target-this.pitThrottle,-dt*5,dt*1.25));
+      if (this.powertrain.gear > 0) throttleCmd = Math.min(throttleCmd,this.pitThrottle);
+    }
+    if (this.powertrain.gear > 0 && this.pitBrake > 0.001) brakeCmd = Math.max(brakeCmd,this.pitBrake);
     // Record Auto Brake contribution before Traffic Braking so traffic brake
     // amplification does not trigger the AUTO BRAKE HUD badge.
     this.telemetry.brakeAssistAdded = inputs.gridHold || this.powertrain.gear < 0 ? 0 : Math.max(0, brakeCmd - inputs.brake);
@@ -916,7 +946,13 @@ export class VehiclePhysics {
       if (brakeAbs) {
         const peakGripN = Math.max(1, tyre.effectiveMu * normalForceN);
         const lateralUse = clamp(Math.abs(this.telemetry.wheels[i].latForceN) / peakGripN, 0, 0.90);
-        const peakBrakeTorqueNm = radius * peakGripN * Math.sqrt(1 - lateralUse * lateralUse);
+        // During trail braking, start releasing front ABS pressure as the
+        // driver turns in, before the measured lateral force catches up.
+        const turnDemand = manualGt && mount.isFront
+          ? smoothstep(0.25, 0.8, Math.abs(steerNorm)) * smoothstep(10, 24, speedForward)
+          : 0;
+        const reserve = Math.min(0.94, lateralUse + turnDemand * 0.18 * (1 - smoothstep(0.25, 0.72, lateralUse)));
+        const peakBrakeTorqueNm = radius * peakGripN * Math.sqrt(1 - reserve * reserve);
         const brakingSlip = -tyre.longitudinalSlip * Math.sign(vWheelLong);
         const slipTarget = 0.092 - 0.034 * lateralUse;
         const repelScale = clamp(1 - Math.max(0, brakingSlip - slipTarget) * 5.2, 0.22, 1);
@@ -1004,6 +1040,7 @@ export class VehiclePhysics {
       outWheel.contactSlipRad = -Math.atan2(vWheelLat, Math.hypot(vWheelLong, .5));
       outWheel.contactLongMs = vWheelLong;
       outWheel.contactLatMs = vWheelLat;
+      outWheel.kerbSpacingM = sample.kerbSpacingM;
       outWheel.kerbImpulse = susp[i].grounded ? Math.max(
         (this.telemetry.wheels[i].kerbImpulse ?? 0) * Math.exp(-dt * 25),
         sample.surface === 'kerb' ? Math.min(1, Math.abs(this.reliefSpeed[i]) / GT_RESPONSE.reliefLimitMs) : 0,

@@ -15,20 +15,20 @@ interface Trace {
 
 const CHANNELS: { title: string; unit: string; range: [number, number]; traces: Trace[] }[] = [
   { title: 'Speed', unit: 'km/h', range: [0, 350], traces: [
-    { label: 'Speed', value: s => s.speedKmh, color: '#c8fb68' },
+    { label: 'Speed', value: s => s.speedKmh, color: '#f4f6f9' },
   ] },
   { title: 'Pedals', unit: '%', range: [0, 100], traces: [
-    { label: 'Throttle', value: s => s.throttle * 100, color: '#c8fb68' },
-    { label: 'Brake', value: s => s.brake * 100, color: '#ffa273' },
+    { label: 'Throttle', value: s => s.throttle * 100, color: '#1ed16d' },
+    { label: 'Brake', value: s => s.brake * 100, color: '#ef333b' },
   ] },
   { title: 'Lateral load', unit: 'g', range: [-5, 5], traces: [
-    { label: 'Lateral G', value: s => s.latG, color: '#f7c779' },
+    { label: 'Lateral G', value: s => s.latG, color: '#f5a623' },
   ] },
   { title: 'Tyres', unit: '°C', range: [40, 130], traces: [
-    { label: 'Front left', value: s => s.flTempC, color: '#c8fb68' },
-    { label: 'Front right', value: s => s.frTempC, color: '#ffa273' },
-    { label: 'Rear left', value: s => s.rlTempC, color: '#baa8ff' },
-    { label: 'Rear right', value: s => s.rrTempC, color: '#f4d66f' },
+    { label: 'Front left', value: s => s.flTempC, color: '#f4f6f9' },
+    { label: 'Front right', value: s => s.frTempC, color: '#ef333b' },
+    { label: 'Rear left', value: s => s.rlTempC, color: '#5cc8ff' },
+    { label: 'Rear right', value: s => s.rrTempC, color: '#f5a623' },
   ] },
 ];
 

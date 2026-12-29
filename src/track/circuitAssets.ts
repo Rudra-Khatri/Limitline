@@ -1,12 +1,12 @@
 import { setModelTextureSpaces } from '../graphics/textureSpaces';
-import { detailPairs, districtModels, districts, paddock, turnPanel } from './districtAssets';
-import { worldModels, worldVenues } from './worldCircuits';
-import { kitV3, landmarks, venueKit } from './kitV3';
+import { detailPairs, districtModels, districts } from './districtAssets';
+import { worldModels } from './worldCircuits';
+import { kitV3 } from './kitV3';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import type { SceneryTransform } from '../studio/placement';
 import type { TrackSpline } from './trackSpline';
-import { buildingSite, buildingsOverlap, type BuildingSite } from './buildingSites';
+import { buildingNear, buildingSite, buildingsOverlap, type BuildingSite } from './buildingSites';
 
 export const stands = {
   'red-bull-ring': { name: 'Spielberg', width: 60.9, depth: 28.06, height: 19.899702 },
@@ -50,6 +50,8 @@ export function loadCircuitModel(id: string, distant = false) {
         mesh.userData.origin = [-center.x, -bounds.min.y, -center.z];
         mesh.geometry.translate(-center.x, -bounds.min.y, -center.z);
       }
+      const isGroundDecal = /(?:FinishStripe|StartingSlot|PitBoxLines|Runoff8|Kerb8)$/.test(id);
+      mesh.castShadow = !isGroundDecal;
       mesh.receiveShadow = true;
       loaded.set(key, mesh);
     }).catch(error => { loading.delete(key); throw error; });
@@ -63,13 +65,12 @@ export const districtMesh = (venue:string, key:string) => loaded.get(districts[v
 export async function prepareVenueModels(id: string) {
   const name = stands[id as keyof typeof stands]?.name;
   if (!districts[id]) return;
-  const models = Object.values(districts[id]);
-  const shared = [...paddock,'DirectionLeft','DirectionRight','PitIn','PitExit','PitSignal','FinishStripe','PitBoxLines'].map(key=>'Shared-'+key);
+  const {Kerb8,Runoff8,SectorStand} = districts[id];
+  const models = [Kerb8,Runoff8,SectorStand,'Shared-FinishStripe','Shared-PitBoxLines'];
   await Promise.all([
-    ...(name ? [loadCircuitModel(name),loadCircuitModel(name,true),loadCircuitModel(landmarks[id])] : []),
-    ...(worldVenues[id] ? [loadCircuitModel(worldVenues[id]),loadCircuitModel(worldVenues[id],true)] : []),
+    ...(name ? [loadCircuitModel(name),loadCircuitModel(name,true)] : []),
     ...models.filter(asset=>detailPairs.has(asset)).map(asset=>loadCircuitModel(asset,true)),
-    ...[...venueKit,...models,...shared,...Array.from({length:12},(_,i)=>turnPanel(i))].map(asset=>loadCircuitModel(asset))]);
+    ...models.map(asset=>loadCircuitModel(asset))]);
 }
 
 export function modelRow(id: string, count: number, scale: number) {
@@ -77,12 +78,17 @@ export function modelRow(id: string, count: number, scale: number) {
   if (!source) return;
   const group = new THREE.Group();
   const step = circuitCatalog[id].width * scale + 0.45;
+  const isGroundDecal = /(?:FinishStripe|StartingSlot|PitBoxLines|Runoff8|Kerb8)$/.test(id);
   const low = loaded.get(id + '_LOD1');
   if (low) {
     for (let i = 0; i < count; i++) {
       const lod = new THREE.LOD();
-      lod.addLevel(source.clone(), 0);
-      lod.addLevel(low.clone(), 205, 0.12);
+      const hiMesh = source.clone();
+      hiMesh.castShadow = !isGroundDecal;
+      const loMesh = low.clone();
+      loMesh.castShadow = !isGroundDecal;
+      lod.addLevel(hiMesh, 0);
+      lod.addLevel(loMesh, 205, 0.12);
       lod.position.x = (i - (count-1)/2) * step;
       lod.scale.setScalar(scale);
       group.add(lod);
@@ -92,6 +98,7 @@ export function modelRow(id: string, count: number, scale: number) {
     const row = new THREE.InstancedMesh(source.geometry, source.material, count);
     for (let i = 0; i < count; i++) row.setMatrixAt(i,
       new THREE.Matrix4().makeScale(scale,scale,scale).setPosition((i-(count-1)/2)*step,0,0));
+    row.castShadow = !isGroundDecal;
     row.receiveShadow = true;
     group.add(row);
   }
@@ -107,15 +114,7 @@ function cells(site: BuildingSite, visit: (key:number) => boolean) {
     for (let z = Math.floor(site.minZ/32); z <= Math.floor(site.maxZ/32); z++)
       if (visit(x*65536+z)) return;
 }
-export function corridorBlocker(track: TrackSpline | undefined, site: BuildingSite, board = false) {
-  if (!track) return;
-  if (board) {
-    const x=(site.minX+site.maxX)/2, z=(site.minZ+site.maxZ)/2;
-    const g=track.queryGround(x,z);
-    const s=track.getSampleAtS(g.trackS);
-    if (g.trackOffset<s.leftBarrier || g.trackOffset>s.rightBarrier)
-      return {...site,id:'corridor',name:'outside the guardrail'};
-  }
+function corridorIndex(track: TrackSpline, board: boolean) {
   const cache = board ? boardCorridors : corridors;
   let index = cache.get(track);
   if (!index) {
@@ -142,13 +141,38 @@ export function corridorBlocker(track: TrackSpline | undefined, site: BuildingSi
     for (let i=0; steps && i<=steps; i++) {
       const s = i*track.pitLength/steps;
       const row = [-track.getPitLaneHalfWidth(s)-1,track.getPitApronWidth(s)+track.getPitGarageDepth(s)+1]
-        .map(d => track.getPitStation(s,d)!.position);
+        .map(d => track.getPitStation(s,track.pitSide*d)!.position);
       if (i) add([...previous,...row], 'pit lane');
       previous = row;
     }
     cache.set(track, grid);
     index = grid;
   }
+  return index;
+}
+
+// Check the complete crown against every strip it can touch, including
+// neighbouring turns and the pit apron. Reuse the building placement grid.
+export function treeCorridorBlocker(track: TrackSpline, x: number, z: number, radius: number) {
+  const index = corridorIndex(track,false);
+  for (let col = Math.floor((x-radius)/32); col <= Math.floor((x+radius)/32); col++) {
+    for (let row = Math.floor((z-radius)/32); row <= Math.floor((z+radius)/32); row++) {
+      const bucket = index.get(col*65536+row);
+      if (bucket) for (const strip of bucket) if (buildingNear(strip,x,z,radius)) return strip;
+    }
+  }
+}
+
+export function corridorBlocker(track: TrackSpline | undefined, site: BuildingSite, board = false) {
+  if (!track) return;
+  if (board) {
+    const x=(site.minX+site.maxX)/2, z=(site.minZ+site.maxZ)/2;
+    const g=track.queryGround(x,z);
+    const s=track.getSampleAtS(g.trackS);
+    if (g.trackOffset<s.leftBarrier || g.trackOffset>s.rightBarrier)
+      return {...site,id:'corridor',name:'outside the guardrail'};
+  }
+  const index = corridorIndex(track,board);
   let hit: BuildingSite | undefined;
   cells(site, key => {
     hit = index.get(key)?.find(other => buildingsOverlap(site, other));

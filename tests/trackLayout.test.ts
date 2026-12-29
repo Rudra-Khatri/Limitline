@@ -72,11 +72,11 @@ it('samples the four source texels directly and unwraps the lap seam', () => {
   }
 });
 
-it.each(['red-bull-ring', 'district-04'] as const)('covers the full %s racing ribbon', id => {
+it.each(['red-bull-ring', 'district-12'] as const)('covers the full %s racing ribbon', id => {
   const track = id === 'red-bull-ring' ? createMappedCircuit(id) : DISTRICT_CIRCUITS.find(c => c.id === id)!.createTrack();
   const map = new TrackLayout(track, id);
   try {
-    expect(map.resolution).toBe(id === 'district-04' ? 1024 : 512);
+    expect(map.resolution).toBe(id === 'district-12' ? 1024 : 512);
     expect(map.dataTexture.image.data.byteLength).toBe(map.resolution ** 2 * 4);
     for (let i = 0; i < track.samples.length; i += 31) {
       const { pos, right, halfWidth } = track.samples[i];

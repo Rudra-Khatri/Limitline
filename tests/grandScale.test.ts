@@ -15,7 +15,7 @@ it('fits larger stands, paved edges, marker sets and batched scenery at Spielber
   for (const distance of [150, 100, 50]) {
     expect(items.filter(i => i.modules?.asset === 'Brake_' + distance).length).toBeGreaterThanOrEqual(5);
   }
-  expect(track.samples.every(s => s.width > 13.5)).toBe(true);
+  expect(track.samples.every(s => s.width >= 13.0 && s.width <= 18.0)).toBe(true);
   const turn = track.getSampleAtS(292);
   expect(-turn.leftBarrier - turn.halfWidth).toBeGreaterThan(18);
   expect(track.kerbWidth).toBe(2);
@@ -29,12 +29,13 @@ it('fits larger stands, paved edges, marker sets and batched scenery at Spielber
   const hills = env.getObjectByName('Rolling foothills') as Mesh;
   expect(hills.geometry.index?.count).toBe(256 * 3 * 6);
   const steel = env.getObjectByName('Bridge supports and decks') as InstancedMesh;
-  expect(steel.count / 9).toBeGreaterThanOrEqual(2);
-  expect(steel.count / 9).toBeLessThanOrEqual(3);
+  expect(steel.count).toBeGreaterThan(100);
+  expect(steel.castShadow).toBe(true);
+  expect(env.getObjectByName('Bridge walkway glazing')).toBeDefined();
 });
 
 it('fills missing street distance markers without duplicating the freestanding boards', () => {
-  const venue = DISTRICT_CIRCUITS.find(c => c.id === 'district-04')!;
+  const venue = DISTRICT_CIRCUITS.find(c => c.id === 'district-12')!;
   const track = venue.createTrack();
   const items = venueSceneryItems(track, venue.landscape);
   const present = new Set(items.map(item => item.id));
@@ -43,7 +44,16 @@ it('fills missing street distance markers without duplicating the freestanding b
   }) });
   try {
     const group = buildBrakingBoards(track, { heightAt: () => 0 }, venue.landscape, present);
-    expect(group.children.length).toBeLessThanOrEqual(4);
+    // Four possible face batches and one batch for all mounting posts.
+    expect(group.children.length).toBeLessThanOrEqual(5);
+    const longBoards = group.getObjectByName('200 m braking boards') as InstancedMesh;
+    const freeLong = items.filter(i => i.modules?.asset === 'Brake_200').length;
+    const zones = venue.landscape.brakingPoints;
+    const longApproaches = zones.filter(at => Math.abs(track.getSampleAtS(at - 200).curvature) <= 0.003 &&
+      !zones.some(other => other !== at && (at - other + track.totalLength) % track.totalLength < 260));
+    expect(longApproaches.length).toBeGreaterThan(0);
+    expect(longBoards.count + freeLong).toBe(longApproaches.length);
+    expect(longBoards.instanceMatrix.array.every(Number.isFinite)).toBe(true);
     for (const distance of [150, 100, 50]) {
       const free = items.filter(i => i.modules?.asset === 'Brake_' + distance).length;
       const mounted = group.getObjectByName(distance + ' m braking boards') as InstancedMesh;

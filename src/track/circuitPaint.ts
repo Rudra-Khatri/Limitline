@@ -75,7 +75,7 @@ export function buildCircuitPaint(track: TrackSpline, venue?: string) {
       for (let j = 0; j < 2; j++) {
         const d = j ? right : left;
         if (pit) {
-          const { position: p } = track.getPitStation(at, d)!;
+          const { position: p } = track.getPitStation(at, track.pitSide < 0 ? -(j ? left : right) : d)!;
           const surface = track.queryVisualGround(p.x, p.z, undefined, 0, p.y);
           positions.push(p.x, surface.groundY + 0.012, p.z);
         } else {
@@ -148,7 +148,7 @@ export function buildCircuitPaint(track: TrackSpline, venue?: string) {
   const material = new THREE.MeshStandardMaterial({
     map: stencilAtlas(Math.round(track.pitLane.speedLimitMs * 3.6)),
     vertexColors: true, roughness: 0.78, alphaTest: 0.4, alphaToCoverage: true,
-    polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
+    polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
   });
   finishPaint(material);
   const mesh = new THREE.Mesh(geometry, material);

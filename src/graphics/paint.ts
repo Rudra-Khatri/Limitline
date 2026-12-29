@@ -23,9 +23,9 @@ interface PaintParams {
 // Keep top-level Three material fields aligned with the automotive finish contract;
 // the shader splits these into a deep pigmented basecoat + sharp optical clearcoat.
 const FINISH_PARAMS: Record<PaintFinish, PaintParams> = {
-  metallic: { metalness: 0.72, roughness: 0.14, envMapIntensity: 1.8, coat: 1.0, coatRough: 0.032, flake: 0.62, mode: 0 },
+  metallic: { metalness: 0.72, roughness: 0.14, envMapIntensity: 0.94, coat: 0.84, coatRough: 0.095, flake: 0.48, mode: 0 },
   matte: { metalness: 0.16, roughness: 0.62, envMapIntensity: 1.0, coat: 0.0, coatRough: 0.42, flake: 0.0, mode: 1 },
-  chrome: { metalness: 1.0, roughness: 0.14, envMapIntensity: 2.55, coat: 1.0, coatRough: 0.022, flake: 0.0, mode: 2 },
+  chrome: { metalness: 1.0, roughness: 0.14, envMapIntensity: 1.16, coat: 1.0, coatRough: 0.067, flake: 0.0, mode: 2 },
 };
 
 // Shared across all bodywork materials so reflections always track the active studio/sky rig.
@@ -49,6 +49,19 @@ export interface PaintLightingState {
   fillIntensity: number;
   envGain: number;
   sunGated: boolean;
+}
+
+export function getPaintLighting(): PaintLightingState {
+  return {
+    keyDir: paintLighting.uCoatSunDir.value.clone(),
+    keyColor: paintLighting.uCoatSunColor.value.clone(),
+    keyIntensity: paintLighting.uCoatIntensity.value,
+    fillDir: paintLighting.uCoatFillDir.value.clone(),
+    fillColor: paintLighting.uCoatFillColor.value.clone(),
+    fillIntensity: paintLighting.uCoatFillIntensity.value,
+    envGain: paintLighting.uCoatEnvGain.value,
+    sunGated: paintLighting.uCoatSunGated.value > 0.5,
+  };
 }
 
 export function setPaintLighting(state: PaintLightingState): void {
@@ -120,7 +133,7 @@ export function finishBodywork(material: MeshStandardMaterial, finish: PaintFini
   material.onBeforeRender = bindPaintSky;
   if (alreadyHooked) return;
   const u = getCoatUniforms(material);
-  extendSurface(material, 'automotive-paint-v2', shader => {
+  extendSurface(material, 'automotive-paint-v3', shader => {
     Object.assign(shader.uniforms, u, paintLighting);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vCoatObjPos;\nvarying float vCoatDist;')
@@ -169,15 +182,15 @@ export function finishBodywork(material: MeshStandardMaterial, finish: PaintFini
             baseMetal = mix(baseMetal, 0.18, isDark);
             float baseRough = mix(0.28, 0.20, coatWhiteAmt);
             // Wet-lacquer internal-reflection darkening deepens saturated pigments under IOR 1.5 clearcoat.
-            diffuseColor.rgb *= mix(0.84, 0.98, max(coatWhiteAmt, coatDecalMask * 0.6));
+            diffuseColor.rgb *= mix(0.98, 1.0, max(coatWhiteAmt, coatDecalMask * 0.6));
             metalnessFactor = mix(baseMetal, 0.04, coatDecalMask);
             roughnessFactor = mix(baseRough, 0.22, coatDecalMask);
           } else if (uPaintMode < 1.5) {
             metalnessFactor = mix(0.08 + 0.14 * (1.0 - smoothstep(0.08, 0.26, pSat)), 0.04, coatDecalMask);
-            roughnessFactor = mix(0.48, 0.44, coatDecalMask);
+            roughnessFactor = mix(0.61, 0.44, coatDecalMask);
           } else {
-            metalnessFactor = 1.0;
-            roughnessFactor = 0.14;
+            metalnessFactor = mix(0.84,0.04,coatDecalMask);
+            roughnessFactor = mix(0.16,0.24,coatDecalMask);
           }
         }
         #include <lights_physical_fragment>
@@ -206,7 +219,7 @@ export function finishBodywork(material: MeshStandardMaterial, finish: PaintFini
 
           if (uPaintMode < 0.5) {
             // 1) Angular metallic flop: facing planes stay luminous, curved shoulders shift deeper & cooler.
-            float flopAmt = mix(0.44, 0.14, coatWhiteAmt) * (1.0 - coatDecalMask * 0.65);
+            float flopAmt = mix(0.30, 0.10, coatWhiteAmt) * (1.0 - coatDecalMask * 0.65);
             float flopLuma = mix(1.08, 1.0 - flopAmt, coatF2);
             vec3 flopTint = mix(vec3(1.03, 1.01, 0.99), vec3(0.85, 0.90, 1.06), coatF2 * coatOmv * (0.35 + 0.65 * (1.0 - coatWhiteAmt)));
             reflectedLight.directDiffuse *= flopLuma * flopTint;
@@ -230,7 +243,7 @@ export function finishBodywork(material: MeshStandardMaterial, finish: PaintFini
             cF = 0.04 + 0.96 * (cF * cF * cOmv);
 
             // 3) Energy-conserving Fresnel transmission so clearcoat replaces basecoat instead of chalking it grey.
-            float baseTransmit = 1.0 - cF * uCoatStrength * 0.78;
+            float baseTransmit = 1.0 - cF * uCoatStrength * 0.56;
             reflectedLight.directDiffuse *= baseTransmit;
             reflectedLight.indirectDiffuse *= baseTransmit;
             reflectedLight.directSpecular *= baseTransmit;
@@ -258,8 +271,7 @@ export function finishBodywork(material: MeshStandardMaterial, finish: PaintFini
               ) * flakeFade * 0.95 * coatSpecOcc;
             }
 
-            // 5) Real PMREM clearcoat reflection at un-clamped sharp lacquer roughness (~0.032).
-            //    Note: getIBLRadiance already includes material.envMapIntensity (1.8 metallic / 2.55 chrome).
+            // Sample the lacquer independently of the more diffuse base.
             float effCoatRough = clamp(sqrt(uCoatRough * uCoatRough + coatVar * 0.45), 0.024, 0.28);
             #if defined( USE_ENVMAP ) && defined( ENVMAP_TYPE_CUBE_UV )
               vec3 coatEnv = getIBLRadiance(coatV, coatN, effCoatRough) * uCoatEnvGain;
@@ -268,7 +280,7 @@ export function finishBodywork(material: MeshStandardMaterial, finish: PaintFini
 
             // 6) Dual-lobe direct clearcoat GGX (tight razor needle + silky wrap shoulder).
             float aTight = max(effCoatRough * effCoatRough, 0.0008);
-            float aWide = max(0.036, aTight * 14.0);
+            float aWide = clamp(aTight * 6.0,0.045,0.16);
             float cH1 = clamp(dot(coatN, coatH1), 0.0, 1.0);
             float cH2 = clamp(dot(coatN, coatH2), 0.0, 1.0);
             float d1t = cH1 * cH1 * (aTight - 1.0) + 1.0;
@@ -287,24 +299,50 @@ export function finishBodywork(material: MeshStandardMaterial, finish: PaintFini
             // Satin-matte automotive wrap: sculptural velvety edge sheen & soft broad PMREM rolloff.
             float sheen = coatF2 * coatOmv;
             vec3 satinTint = mix(coatRawBase * 1.35 + vec3(0.08), vec3(0.92, 0.95, 1.0), 0.35);
-            reflectedLight.indirectSpecular += satinTint * sheen * 0.32 * coatSpecOcc;
+            reflectedLight.indirectSpecular += satinTint * sheen * 0.11 * coatSpecOcc * min(1.0, uCoatIntensity);
+            float wrap = 0.7*pow(max(0.0,dot(coatGeoN,coatH1)),8.0)*coatNdotL1*sunLit;
+            reflectedLight.directSpecular += satinTint * uCoatSunColor * uCoatIntensity * wrap * 0.055 * coatSpecOcc;
             #if defined( USE_ENVMAP ) && defined( ENVMAP_TYPE_CUBE_UV )
-              vec3 satinEnv = getIBLRadiance(coatV, coatGeoN, 0.34) * uCoatEnvGain;
-              reflectedLight.indirectSpecular += satinEnv * (0.02 + 0.14 * coatF2) * coatSpecOcc;
+              vec3 satinEnv = getIBLRadiance(coatV, coatGeoN, 0.56) * uCoatEnvGain;
+              reflectedLight.indirectSpecular += satinEnv * (0.015 + 0.075 * coatF2) * coatSpecOcc;
             #endif
           } else {
-            // True mirror chrome: bypass the 0.14 roughness clamp for razor-sharp liquid reflections.
-            float chromeRough = clamp(sqrt(0.022 * 0.022 + coatVar * 0.35), 0.020, 0.18);
+            // Use a narrow, filtered reflection lobe for coloured chrome.
+            float chromeRough = clamp(sqrt(uCoatRough * uCoatRough + coatVar * 0.35), 0.020, 0.18);
             #if defined( USE_ENVMAP ) && defined( ENVMAP_TYPE_CUBE_UV )
               vec3 mirrorEnv = getIBLRadiance(coatV, coatGeoN, chromeRough) * uCoatEnvGain;
-              vec3 chromeTint = mix(mix(vec3(0.86), coatRawBase, 0.65), vec3(1.0), coatF5 * 0.75);
-              reflectedLight.indirectSpecular = mix(reflectedLight.indirectSpecular, mirrorEnv * chromeTint * 0.82, 0.90) * coatSpecOcc;
+              // Preserve tint at normal incidence and roll toward silver at grazing angles.
+              vec3 chromeTint = mix(mix(vec3(0.62), sqrt(coatRawBase), 0.88), vec3(1.0), coatF5 * 0.6);
+              reflectedLight.indirectSpecular = mix(reflectedLight.indirectSpecular, mirrorEnv * chromeTint, 0.68*(1.0-coatDecalMask)) * coatSpecOcc;
             #endif
             float aCh = max(chromeRough * chromeRough, 0.0005);
             float cH1 = clamp(dot(coatGeoN, coatH1), 0.0, 1.0);
             float dCh = cH1 * cH1 * (aCh - 1.0) + 1.0;
-            reflectedLight.directSpecular += uCoatSunColor * min((aCh / max(PI * dCh * dCh, 0.0001)) * 0.09 * coatNdotL1, 4.2) * uCoatIntensity * sunLit * coatSpecOcc;
+            reflectedLight.directSpecular += uCoatSunColor * min((aCh / max(PI * dCh * dCh, 0.0001)) * 0.09 * coatNdotL1, 2.8) * uCoatIntensity * sunLit * coatSpecOcc * (1.0-coatDecalMask);
           }
+          // Compress very bright sky reflections together across RGB so that
+          // they keep their hue and painted surfaces retain panel contrast.
+          vec3 skySpec = reflectedLight.indirectSpecular;
+          float peak = max(skySpec.r, max(skySpec.g, skySpec.b));
+          float shoulder = mix(1.12, 0.48, coatF2);
+          // Preserve the pigment through broad studio and sky reflections.
+          // Keep glancing highlights, clear vinyl and neutral finishes untinted.
+          float pigmentPeak = max(coatRawBase.r, max(coatRawBase.g, coatRawBase.b));
+          vec3 pigment = coatRawBase / max(0.025, pigmentPeak);
+          float chroma = pigmentPeak - min(coatRawBase.r, min(coatRawBase.g, coatRawBase.b));
+          float body = (1.0 - coatDecalMask) * (1.0 - coatF2);
+          float saturated = smoothstep(0.01, 0.18, chroma) * (1.0 - coatDecalMask);
+          float tint = saturated * (1.0 - coatF5);
+          vec3 reflectionTint = mix(vec3(1.0), sqrt(pigment), tint * (uPaintMode > 1.5 ? 0.42 : 0.82));
+          reflectedLight.indirectSpecular = reflectionTint * skySpec / (1.0 + shoulder * peak);
+          reflectedLight.directSpecular *= mix(vec3(1.0), reflectionTint, 0.60);
+          // Roll off bright painted panels before filmic tone mapping pushes
+          // saturated colours towards white. Keep the glossy highlights separate.
+          vec3 panel = reflectedLight.indirectDiffuse + reflectedLight.directDiffuse;
+          float level = max(panel.r, max(panel.g, panel.b));
+          float gain = 1.0 / (1.0 + saturated * 0.65 * max(0.0, level - 0.55));
+          reflectedLight.indirectDiffuse *= (1.0 - 0.24 * body) * gain;
+          reflectedLight.directDiffuse *= (1.0 - 0.12 * body) * gain;
         }
       `);
   });

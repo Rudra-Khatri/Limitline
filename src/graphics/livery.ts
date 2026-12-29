@@ -26,6 +26,13 @@ export const DEFAULT_LIVERY: Livery = {
 };
 export const LIVERY_PATTERNS = ['Centre stripe', 'Two-tone', 'Chevron', 'Split flanks', 'Solid', 'Twin stripes', 'Diagonal band', 'Nose fade', 'Shoulder stripe'] as const;
 
+export function hasWorkshopModifications(livery: Livery | null | undefined): boolean {
+  if (!livery) return false;
+  if (!livery.factoryPaint) return true;
+  if ((livery.finish ?? 'metallic') !== 'metallic') return true;
+  return Boolean(livery.parts?.wheel && livery.parts.wheel !== 'oem');
+}
+
 export function colorHex(color: number): string { return `#${color.toString(16).padStart(6, '0')}`; }
 
 export function createDecalTexture(livery: Livery): CanvasTexture {

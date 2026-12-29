@@ -1,4 +1,4 @@
-import { touchAxis } from '../input/inputConditioner';
+import { touchAxis, touchPedalMode } from '../input/inputConditioner';
 import type { HudLayoutData } from '../core/types';
 import type { InputManager, TouchControl } from '../input/inputManager';
 import type { SimUiSnapshot } from '../sim/simulator';
@@ -11,6 +11,18 @@ function inputButton(control: TouchControl, icon: ControlIcon, label: string, ca
     ${controlIcon(icon)}${caption ? `<span>${caption}</span>` : ''}</button>`;
 }
 
+function pedalButton(control: 'brake' | 'throttle', label: string, caption: 'BRK' | 'THR'): string {
+  const glyph = control === 'brake'
+    ? '<path d="M7 8h10M6 12h12M7 16h10" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>'
+    : '<path d="M9.5 6v12M14.5 6v12" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>';
+  return `<button type="button" class="touch-pedal touch-pedal-${control}" data-touch="${control}" data-hud-item="touch:${control}" aria-label="${label}" title="${label}">
+    <span class="touch-pedal-fill" aria-hidden="true"></span>
+    <span class="touch-pedal-ticks" aria-hidden="true"></span>
+    <svg class="touch-pedal-glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none">${glyph}</svg>
+    <span class="touch-pedal-label" aria-hidden="true"><b>${caption}</b><em class="touch-pedal-pct"></em></span>
+  </button>`;
+}
+
 export class TouchDriving {
   private readonly panel = document.createElement('div');
   private readonly viewport = window.matchMedia(PHONE_VIEWPORT);
@@ -21,6 +33,7 @@ export class TouchDriving {
   private readonly tilt: HTMLButtonElement;
   private readonly tiltFallback: HTMLElement;
   private readonly limiter: HTMLButtonElement;
+  private pedalMode?: 'classic' | 'progressive';
   private active = false;
   private layoutEditing = false;
   private lastManual = false;
@@ -46,7 +59,23 @@ export class TouchDriving {
         <div class="touch-steering">
           <button type="button" data-touch="steer" data-hud-item="touch:steerLeft" role="slider"
             aria-label="Steering" aria-valuemin="-100" aria-valuemax="100" aria-valuenow="0">
-            <i aria-hidden="true"></i>
+            <span class="touch-steer-track" aria-hidden="true">
+              <span class="touch-steer-span"></span>
+              <svg class="touch-steer-scale" viewBox="0 0 220 44" preserveAspectRatio="none" aria-hidden="true">
+                <path d="M12 17l-5 5 5 5m196-10 5 5-5 5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" fill="none" opacity=".68"/>
+                <path d="M22 22H198" stroke="currentColor" stroke-width="1" opacity=".30"/>
+                <path d="M22 14v16m22-11v6m22-13v10m22-11v6m44-6v6m22-13v10m22-11v6m22-11v16" stroke="currentColor" stroke-width="1" opacity=".48"/>
+                <path d="M110 8v28" stroke="#e02830" stroke-width="1.75" opacity=".92"/>
+              </svg>
+            </span>
+            <i class="touch-steer-thumb" aria-hidden="true">
+              <svg class="touch-steer-wheel" viewBox="0 0 32 32" aria-hidden="true" focusable="false" fill="none">
+                <circle cx="16" cy="16" r="11" stroke="currentColor" stroke-width="2.1"/>
+                <path d="M16 4.2v4.6" stroke="#e02830" stroke-width="2.4" stroke-linecap="round"/>
+                <path d="M5.6 15.5h6.6m7.6 0h6.6M16 18.8v7.6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+                <circle cx="16" cy="16" r="2.8" fill="currentColor"/>
+              </svg>
+            </i>
           </button>
         </div>
         <button type="button" class="touch-tilt-center" data-hud-item="touch:tiltCenter" aria-label="Recenter tilt steering" title="Recenter tilt steering" hidden>
@@ -56,8 +85,8 @@ export class TouchDriving {
 
       <div class="touch-bank touch-right">
         <div class="touch-pedals" aria-label="Pedals">
-          ${inputButton('brake', 'brake', 'Brake or reverse')}
-          ${inputButton('throttle', 'throttle', 'Accelerate')}
+          ${pedalButton('brake', 'Brake or reverse', 'BRK')}
+          ${pedalButton('throttle', 'Accelerate', 'THR')}
         </div>
       </div>`;
     this.manual = this.panel.querySelector('.touch-manual')!;
@@ -65,11 +94,7 @@ export class TouchDriving {
     this.tilt = this.panel.querySelector('.touch-tilt-center')!;
     this.tiltFallback = this.panel.querySelector('.touch-tilt-fallback')!;
     this.limiter = this.panel.querySelector('[data-touch=pitLimiter]')!;
-    for (const pedal of this.panel.querySelectorAll('.touch-pedals button')) {
-      pedal.setAttribute('role', 'slider');
-      pedal.setAttribute('aria-orientation', 'vertical');
-      pedal.setAttribute('aria-valuenow', '0');
-    }
+    this.syncPedals();
     root.append(this.panel);
 
     const { signal } = this.listeners;
@@ -103,6 +128,29 @@ export class TouchDriving {
     }, { signal });
   }
 
+  private syncPedals(): void {
+    const mode = touchPedalMode(this.input.settings);
+    if (this.pedalMode === mode) return;
+    if (this.pedalMode) this.releaseAll();
+    this.pedalMode = mode;
+    this.panel.dataset.pedals = mode;
+    for (const pedal of this.panel.querySelectorAll('.touch-pedals button')) {
+      if (mode === 'classic') {
+        pedal.removeAttribute('role');
+        pedal.removeAttribute('aria-orientation');
+        pedal.removeAttribute('aria-valuenow');
+        pedal.setAttribute('aria-pressed', 'false');
+      } else {
+        pedal.removeAttribute('aria-pressed');
+        pedal.setAttribute('role', 'slider');
+        pedal.setAttribute('aria-orientation', 'vertical');
+        pedal.setAttribute('aria-valuenow', '0');
+      }
+      const pct = pedal.querySelector<HTMLElement>('.touch-pedal-pct');
+      if (pct) pct.textContent = '';
+    }
+  }
+
   public applyLayout(layout: HudLayoutData): void {
     this.layout = layout;
     if (!this.panel.hidden) applyHudLayoutToRoot(this.panel, this.layout, this.layoutEditing);
@@ -132,11 +180,23 @@ export class TouchDriving {
         const rect = button.getBoundingClientRect();
         value = touchAxis(axis, axis === 'steer'
           ? (event.clientX - rect.left) / rect.width
-          : (event.clientY - rect.top) / rect.height);
+          : (event.clientY - rect.top) / rect.height, this.pedalMode);
         this.input.setTouchAxis(axis, value);
       } else this.input.releaseTouchAxis(axis);
-      button.style.setProperty('--level', (axis === 'steer' ? 50 + value * 50 : value * 100) + '%');
-      button.setAttribute('aria-valuenow', String(Math.round(value * 100)));
+      if (axis === 'steer') {
+        button.style.setProperty('--level', `${50 + value * 50}%`);
+        button.style.setProperty('--steer-from', `${value < 0 ? 50 + value * 50 : 50}%`);
+        button.style.setProperty('--steer-width', `${Math.abs(value) * 50}%`);
+        button.style.setProperty('--steer-deg', (value * 110).toFixed(1));
+      } else {
+        const pct = Math.round(value * 100);
+        button.style.setProperty('--level', `${pct}%`);
+        button.style.setProperty('--pressure', value.toFixed(3));
+        const pctEl = button.querySelector<HTMLElement>('.touch-pedal-pct');
+        if (pctEl) pctEl.textContent = event && this.pedalMode === 'progressive' && pct > 0 ? `${pct}%` : '';
+      }
+      if (axis !== 'steer' && this.pedalMode === 'classic') button.setAttribute('aria-pressed', String(!!event));
+      else button.setAttribute('aria-valuenow', String(Math.round(value * 100)));
     } else this.input.setTouchControl(axis as TouchControl, !!event);
     button.classList.toggle('touch-pressed', !!event);
   }
@@ -183,6 +243,7 @@ export class TouchDriving {
   }
 
   public update(snap: Pick<SimUiSnapshot, 'mode' | 'paused' | 'resultsReady' | 'onlineConnectionLost' | 'telemetry'>, manual: boolean): void {
+    this.syncPedals();
     this.lastManual = manual;
     this.setActive(snap.mode !== 'menu' && !snap.paused && !snap.resultsReady && !snap.onlineConnectionLost);
     if (this.panel.hidden || this.layoutEditing) return;

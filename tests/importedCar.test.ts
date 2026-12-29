@@ -43,3 +43,27 @@ it('preserves the body dimensions when baking a quantized GT model into metres',
     loader.mockRestore();
   }
 });
+
+it('attaches one opponent rig at a time and avoids switching back at the same distance', async () => {
+  const scene = new THREE.Group();
+  scene.add(new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial({ name: 'SUMOVehicle_Exterior_mm_ext1' })));
+  const loader = vi.spyOn(GLTFLoader.prototype, 'loadAsync').mockResolvedValue({ scene } as GLTF);
+  try {
+    const car = (await loadImportedCar(GT_R_SPEC))('opponent');
+    const standard = car.mount.children[0];
+    car.selectDetail!(8);
+    const full = car.mount.children[0];
+    expect(full).not.toBe(standard);
+    car.selectDetail!(19.5);
+    expect(car.mount.children[0]).toBe(full);
+    car.selectDetail!(9, false);
+    expect(car.mount.children[0]).toBe(standard);
+    car.selectDetail!(120);
+    expect(car.mount.children).toHaveLength(1);
+    expect(car.mount.children[0]).not.toBe(standard);
+    car.selectDetail!(8);
+    expect(car.mount.children[0]).toBe(full);
+  } finally {
+    loader.mockRestore();
+  }
+});

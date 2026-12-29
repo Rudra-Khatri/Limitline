@@ -1,139 +1,42 @@
 import { buildVenueRunoffPaint } from '../track/venueRunoff';
 import { foundation, prepareVenueModels } from '../track/circuitAssets';
 import * as THREE from 'three';
-import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { acceleratedRaycast, MeshBVH } from 'three-mesh-bvh';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
-import { loadGroundCoverTexture, studioAsphalt } from '../graphics/textureGenerator';
+import { loadSurfaces } from '../graphics/realSurfaces';
+import { addPitLane, buildRoadSurface } from '../track/trackBuilder';
+import { buildTrackBarriers } from '../track/trackBarriers';
+import { loadGroundCoverTexture } from '../graphics/textureGenerator';
 import { clamp } from '../core/math';
 import type { Vec3 } from '../core/types';
-import { MAPPED_CIRCUITS } from '../track/mappedCircuits';
+import { CIRCUIT_CATALOG } from '../track/mappedCircuits';
 import { buildSpaTerrain, loadSpaLandscape, type SpaLandscape } from '../track/spaTerrain';
 import { buildMappedTrackside, originalSceneryTransform, venueSceneryItems,
   woodlandId, woodlandTransform } from '../track/spaTrackside';
 import { buildValleyTerrain, type ValleyTerrain } from '../track/valleyTerrain';
 import type { TrackSpline } from '../track/trackSpline';
 import { buildPitStructures } from '../track/trackPitStructures';
-import { PIT_WALL_HEIGHT, PIT_WALL_WIDTH } from '../track/trackWalls';
 import { disposeStudioObjects, placeStudioProp, type StudioModels } from './assets';
 import type { StudioProject } from './project';
 import { applySceneryTransform, editScale, propGroundHeight, snapValue, type SceneryTransform, type StudioTransformMode } from './placement';
 import type { MapPoint, ScenerySelection, StudioSelection } from './map';
 import { buildVergeFill } from './verge';
-import { editedKerbGeometry } from '../track/editedKerbMesh';
 import { buildTrackGrass } from '../track/trackGrass';
 import { createFoliagePlacement } from '../track/foliagePlacement';
 import type { GrassBrush, GrassPaint } from './grassBrush';
 import { adaptiveGrid, type SnapMarker } from './snapping';
-import type { buildForest, StudioForest } from '../track/forest';
+import { loadForestAtlas } from '../track/forestCards';
+import { buildForest, forestSites, type StudioForest } from '../track/forest';
 import { buildPitMergePaint } from '../track/pitMerges';
-import { clipSurface } from '../track/clipSurface';
-import type { SceneryLayout } from './sceneryLayout';
+import { buildCustomLines } from '../track/trackLines';
+import { buildGradeStructures } from '../track/districtDetails';
+import { treeClearance, type SceneryLayout } from './sceneryLayout';
 
-function roadMesh(track: TrackSpline, verge: boolean, authoredKerbs: boolean, map?: THREE.Texture): THREE.Mesh {
-  const vertices: number[] = [], colors: number[] = [], indices: number[] = [], uv: number[] = [];
-  const grass = new THREE.Color(0x678550), white = new THREE.Color(0xeee9da), red = new THREE.Color(0xcc3029);
-  const n = track.samples.length, repeats = Math.round(track.totalLength / 5);
-  const cols = verge ? 6 : 13;
-  for (let i = 0; i <= n; i++) {
-    const sample = track.samples[i % n], w = sample.halfWidth;
-    const line = clamp(sample.racingOffset, -w + 1.8, w - 1.8);
-    const left = !authoredKerbs && sample.kerbLeft, right = !authoredKerbs && sample.kerbRight;
-    const l=-w-track.apronWidth(sample,-1),r=w+track.apronWidth(sample,1);
-    const offsets = verge ? [sample.leftBarrier,l,l,r,r,sample.rightBarrier] :
-      [-w - (left ? 1.1 : 0), -w, -w, -w+0.2, -w+0.2, line-1.45, line, line+1.45, w-0.2, w-0.2, w, w, w+(right ? 1.1 : 0)];
-    for (const [col, offset] of offsets.entries()) {
-      const x = sample.pos.x + sample.right.x * offset, z = sample.pos.z + sample.right.z * offset;
-      const bank = Math.sin(sample.bankingRad) * clamp(offset, -w-2, w+2);
-      vertices.push(x, sample.pos.y + bank + (verge ? -0.095 : 0.03), z);
-      uv.push(offset / 5, i * repeats / n);
-      const paint = !verge && (col < 4 || col > 8) && !track.isPitRoadOpening(x,z);
-      if (verge && (col===2 || col===3)) colors.push(0.28,0.29,0.3);
-      else if (verge) grass.toArray(colors, colors.length);
-      else if (paint) {
-        const tint = (col < 2 || col > 10) && i % 4 < 2 ? red : white;
-        colors.push(tint.r * 7, tint.g * 7, tint.b * 7);
-      } else {
-        const shade = col === 6 ? 0.79 - Math.min(0.19, Math.abs(sample.curvature)*14) : 1;
-        colors.push(shade, shade, shade);
-      }
-      if (i && col && (verge || ![2,4,9,11].includes(col))) {
-        const a = (i-1)*cols + col-1, b = a + cols;
-        indices.push(a,a+1,b+1,a,b+1,b);
-      }
-    }
-  }
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
-  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  geometry.setIndex(indices);
-  geometry.computeVertexNormals();
-  return new THREE.Mesh(geometry, new THREE.MeshLambertMaterial({ map: map ?? null, vertexColors: true, side: THREE.DoubleSide }));
-}
-
-function pitPreview(track: TrackSpline, map: THREE.Texture, venue?: string): THREE.Group {
-  const group = new THREE.Group();
-  group.name = 'Pit preview';
-  const structures = buildPitStructures(track, false, venue).group;
-  structures.userData.studioPit = true;
-  group.add(structures);
-  const length = track.pitLength;
-  const steps = Math.ceil(length / 2.5);
-  const vertices: number[] = [], indices: number[] = [], colors: number[] = [];
-  const uv: number[] = [];
-  for (let i = 0; i <= steps; i++) {
-    const s = length * i / steps;
-    const half = track.getPitLaneHalfWidth(s);
-    [ -half, -half / 2, 0, half / 2, half, half, track.getPitApronWidth(s) ].forEach((offset, col) => {
-      const { x, z } = track.getPitStation(s, offset)!.position;
-      const ground = track.queryVisualGround(x, z);
-      vertices.push(x, ground.groundY + (ground.surface === 'pitlane' ? 0.02 : -0.018), z);
-      uv.push(offset/5, s/5);
-      if (col < 5) colors.push(0.94,0.96,1);
-      else colors.push(2.5,2.4,2.22);
-    });
-    if (!i) continue;
-    for (const c of [0, 1, 2, 3, 5]) {
-      const j = (i - 1) * 7 + c;
-      indices.push(j, j + 1, j + 8, j, j + 8, j + 7);
-    }
-  }
-  const visible = clipSurface(vertices, indices, (x, z) => {
-    const surface = track.queryGround(x, z, undefined, 0);
-    return Math.abs(surface.trackOffset) - surface.trackHalfWidth + 0.03;
-  }, [{ values: colors, size: 3 }, { values: uv, size: 2 }]);
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
-  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  geometry.setIndex(visible);
-  geometry.computeVertexNormals();
-  const lane = new THREE.Mesh(geometry, new THREE.MeshLambertMaterial({ map, vertexColors: true, side: THREE.DoubleSide }));
-  lane.userData.studioPit = true;
-  group.add(lane);
-  if (track.pitLane.joinStyle) group.add(buildPitMergePaint(track, true));
-
-  const sections = track.walls.pitWallSections;
-  const wall = new THREE.InstancedMesh(new THREE.BoxGeometry(PIT_WALL_WIDTH, PIT_WALL_HEIGHT, 1),
-    new THREE.MeshLambertMaterial({ color: 0xa7a79e }), sections.length);
-  const proxy = new THREE.Object3D();
-  const tangent = new THREE.Vector3();
-  sections.forEach((part, index) => {
-    proxy.position.copy(part.center);
-    proxy.scale.z = part.length;
-    proxy.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), tangent.copy(part.tangent));
-    proxy.updateMatrix();
-    wall.setMatrixAt(index, proxy.matrix);
-  });
-  group.add(wall);
-  return group;
-}
-
-export type NodeSelection = Extract<StudioSelection, { type: 'road' | 'pit-point' }>;
+export type NodeSelection = Extract<StudioSelection, { type: 'road' | 'pit-point' | 'line' }>;
 export interface PreviewNode { selection: NodeSelection; position: Vec3; label: string }
 export interface EditPosition { axis: string; free: boolean; metresPerPixel: number }
 
-const nodeKey = (s: NodeSelection) => s.type === 'road' ? `road-${s.index}` : `pit-${s.at}`;
+const nodeKey = (s: NodeSelection) => s.type === 'road' ? `road-${s.index}` : s.type === 'line' ? `line-${s.id}-${s.index ?? 0}` : `pit-${s.at}`;
 
 interface PreviewCallbacks {
   select: (selection?: StudioSelection) => void;
@@ -162,8 +65,18 @@ export class StudioPreview {
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.PerspectiveCamera(48, 1, 0.4, 22000);
-  private readonly controls: OrbitControls;
   private readonly gizmo: TransformControls;
+  private readonly flyEuler = new THREE.Euler(0, 0, 0, 'YXZ');
+  private readonly flyKeys = new Set<string>();
+  private readonly flyForward = new THREE.Vector3();
+  private readonly flyRight = new THREE.Vector3();
+  private readonly flyUp = new THREE.Vector3();
+  private readonly flyMove = new THREE.Vector3();
+  private flyFrame = 0;
+  private flyLastTime = 0;
+  private camDrag?: { pointer: number; button: number; lastX: number; lastY: number; mode: 'look' | 'pan' };
+  private readonly MAX_FLY_PITCH = THREE.MathUtils.degToRad(89);
+  private readonly LOOK_SENSITIVITY = 0.0042;
   private readonly pivot = new THREE.Object3D();
   private readonly bounds = new THREE.Box3();
   private readonly outline = new THREE.Box3Helper(this.bounds, 0xe2f399);
@@ -212,6 +125,8 @@ export class StudioPreview {
   private brushPointer?: number;
   private grass?: ReturnType<typeof buildTrackGrass>;
   private grassPaint?: GrassPaint;
+  private customLinesGroup?: THREE.Group;
+  private customLinesKey = '';
   private lastBrushPreview = -Infinity;
   private readonly brushRing = new THREE.LineLoop(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0xd7f492 }));
   private focusWhenReady = false;
@@ -220,10 +135,21 @@ export class StudioPreview {
   private frame = 0;
   private revision = 0;
   private renderedTrack?: TrackSpline;
+  private readonly pickSurfaces: THREE.Mesh[] = [];
+  private hover?: PointerEvent;
+
+  private indexSurface(mesh: THREE.Mesh) {
+    // Only editor-owned static pavement is indexed. Keep decorative meshes,
+    // buildings, fencing and line overlays out of ground picking.
+    if (!mesh.geometry.index?.count) return;
+    mesh.geometry.boundsTree = new MeshBVH(mesh.geometry);
+    mesh.raycast = acceleratedRaycast;
+    this.pickSurfaces.push(mesh);
+  }
 
   constructor(readonly container: HTMLElement, private readonly callbacks: PreviewCallbacks) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1));
     this.renderer.setClearColor(0xa8c1cb);
     this.renderer.toneMapping = THREE.AgXToneMapping;
     this.renderer.toneMappingExposure = 1.0;
@@ -263,12 +189,10 @@ export class StudioPreview {
     this.gizmo = new TransformControls(this.camera, this.renderer.domElement);
     this.gizmo.setSize(0.78);
     this.scene.add(this.gizmo.getHelper());
-    this.controls = new OrbitControls(this.camera, this.renderer.domElement);
-    this.controls.maxPolarAngle = Math.PI * 0.499;
-    this.controls.maxDistance = 12000;
-    this.controls.addEventListener('change', this.draw);
     this.gizmo.addEventListener('change', this.draw);
-    this.gizmo.addEventListener('dragging-changed', event => { this.controls.enabled = !event.value; });
+    this.gizmo.addEventListener('dragging-changed', event => {
+      if (event.value) this.camDrag = undefined;
+    });
     this.gizmo.addEventListener('mouseDown', () => {
       if (this.activeNode && this.gizmo.axis) {
         this.nodeDrag = { node: this.activeNode, axis: this.gizmo.axis };
@@ -283,27 +207,74 @@ export class StudioPreview {
     this.gizmo.addEventListener('mouseUp', () => this.finishTransform());
     const canvas = this.renderer.domElement;
     const { signal } = this.listeners;
+    canvas.addEventListener('contextmenu', event => event.preventDefault(), { signal });
+    canvas.addEventListener('wheel', event => {
+      if (!this.callbacks.canInteract()) return;
+      event.preventDefault();
+      // Fixed-floor dolly along the look ray — never shrinks asymptotically against an orbit target.
+      const alt = this.cameraAltitude();
+      const baseStep = clamp(alt * 0.22, 6, 65);
+      const notches = clamp(-event.deltaY / 100, -3, 3);
+      this.flyForward.set(0, 0, -1).applyQuaternion(this.camera.quaternion);
+      this.camera.position.addScaledVector(this.flyForward, baseStep * notches);
+      this.clampCameraBounds();
+      this.draw();
+    }, { signal, passive: false });
     canvas.addEventListener('pointerdown', event => {
-      if (this.brush && event.button === 0 && this.callbacks.canInteract()) {
+      if (!this.callbacks.canInteract()) return;
+      canvas.focus({ preventScroll: true });
+      if (this.brush && event.button === 0) {
         const point = this.surfaceAt(event);
         if (point) {
-          canvas.focus({ preventScroll: true });
           this.brushPointer = event.pointerId;
           canvas.setPointerCapture(event.pointerId);
           this.callbacks.paint('start', point);
           return;
         }
       }
-      if (event.button === 0 && this.callbacks.canInteract()) {
-        canvas.focus({ preventScroll: true });
+      if (event.button === 0) {
         this.down = { x: event.clientX, y: event.clientY, pointer: event.pointerId, gizmo: this.gizmo.dragging };
+        if (!this.gizmo.dragging && !this.brush) {
+          this.camDrag = { pointer: event.pointerId, button: 0, lastX: event.clientX, lastY: event.clientY, mode: 'look' };
+          canvas.setPointerCapture(event.pointerId);
+        }
+      } else if ((event.button === 2 || event.button === 1) && !this.gizmo.dragging) {
+        this.camDrag = {
+          pointer: event.pointerId,
+          button: event.button,
+          lastX: event.clientX,
+          lastY: event.clientY,
+          mode: event.button === 1 ? 'pan' : 'look',
+        };
+        canvas.setPointerCapture(event.pointerId);
       }
     }, { signal });
     canvas.addEventListener('pointermove', event => {
+      if (this.camDrag && this.camDrag.pointer === event.pointerId && !this.gizmo.dragging) {
+        const dx = event.clientX - this.camDrag.lastX;
+        const dy = event.clientY - this.camDrag.lastY;
+        this.camDrag.lastX = event.clientX;
+        this.camDrag.lastY = event.clientY;
+        if (this.camDrag.mode === 'look') {
+          // Rotate camera in place around its own eye (first-person / Roblox Studio style).
+          this.flyEuler.y -= dx * this.LOOK_SENSITIVITY;
+          this.flyEuler.x = clamp(this.flyEuler.x - dy * this.LOOK_SENSITIVITY, -this.MAX_FLY_PITCH, this.MAX_FLY_PITCH);
+          this.flyEuler.z = 0;
+          this.camera.quaternion.setFromEuler(this.flyEuler);
+        } else {
+          const panSpeed = clamp(this.cameraAltitude() * 0.0022, 0.08, 2.2);
+          this.flyRight.set(1, 0, 0).applyQuaternion(this.camera.quaternion);
+          this.flyUp.set(0, 1, 0).applyQuaternion(this.camera.quaternion);
+          this.camera.position.addScaledVector(this.flyRight, -dx * panSpeed);
+          this.camera.position.addScaledVector(this.flyUp, dy * panSpeed);
+          this.clampCameraBounds();
+        }
+        this.draw();
+        return;
+      }
       if (!this.brush) {
         if (this.placing && !this.down) {
-          const point = this.surfaceAt(event);
-          this.snapMarker = point && this.callbacks.placementSnap(point, this.editOptions(point, 'XZ', event.shiftKey));
+          this.hover = event;
           this.draw();
         }
         return;
@@ -313,16 +284,22 @@ export class StudioPreview {
       if (point && this.brushPointer === event.pointerId) this.callbacks.paint('move', point);
     }, { signal });
     canvas.addEventListener('pointerleave', () => {
+      this.hover = undefined;
       this.showBrush(undefined);
       if (!this.gizmo.dragging) { this.snapMarker = undefined; this.draw(); }
     }, { signal });
     canvas.addEventListener('pointerup', event => {
+      if (this.camDrag && this.camDrag.pointer === event.pointerId) {
+        this.camDrag = undefined;
+        try { canvas.releasePointerCapture(event.pointerId); } catch { /* noop */ }
+      }
       if (this.brushPointer === event.pointerId) {
         this.brushPointer = undefined;
         this.callbacks.paint('end', this.surfaceAt(event));
       } else this.pick(event);
     }, { signal });
     const cancelPointer = () => {
+      this.camDrag = undefined;
       if (this.brushPointer !== undefined) {
         this.brushPointer = undefined;
         this.callbacks.paint('cancel');
@@ -330,12 +307,17 @@ export class StudioPreview {
     };
     canvas.addEventListener('pointercancel', cancelPointer, { signal });
     canvas.addEventListener('lostpointercapture', () => {
+      this.camDrag = undefined;
       if (this.brushPointer !== undefined) cancelPointer();
     }, { signal });
-    window.addEventListener('keydown', this.shiftSnap, { signal });
-    window.addEventListener('keyup', this.shiftSnap, { signal });
+    window.addEventListener('keydown', this.handleKeyDown, { signal });
+    window.addEventListener('keyup', this.handleKeyUp, { signal });
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) this.stopFlight();
+    }, { signal });
     window.addEventListener('blur', () => {
       this.temporarilyFree = false;
+      this.stopFlight();
       this.configureSnap();
       cancelPointer();
     }, { signal });
@@ -344,6 +326,8 @@ export class StudioPreview {
       if (!width || !height) return;
       this.camera.aspect = width / height;
       this.camera.updateProjectionMatrix();
+      // Bound fill cost on large monitors while preserving CSS-space picking.
+      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1, Math.sqrt(1440000 / (width * height))));
       this.renderer.setSize(width, height);
       this.draw();
     });
@@ -355,11 +339,10 @@ export class StudioPreview {
     this.mode = mode;
     this.snap = snap;
     this.placing = placing;
+    this.hover = undefined;
     this.brush = brush;
     this.snapMarker = undefined;
     this.reference = undefined;
-    this.controls.mouseButtons.LEFT = brush ? null : THREE.MOUSE.ROTATE;
-    this.controls.mouseButtons.RIGHT = brush ? THREE.MOUSE.ROTATE : THREE.MOUSE.PAN;
     if (!brush) this.showBrush(undefined);
     this.renderer.domElement.classList.toggle('studio-placement', placing || Boolean(brush));
     this.configureSnap();
@@ -436,10 +419,9 @@ export class StudioPreview {
       if (object?.wrapper.userData.deck) {
         const angle = prop.yaw*Math.PI/180 + 0.28;
         const distance = Math.max(6, extent * Math.max(1.08, 1.4 / this.camera.aspect));
-        this.controls.target.copy(center);
         this.camera.position.set(center.x + distance*Math.sin(angle), center.y + distance*0.26,
           center.z + distance*Math.cos(angle));
-        this.controls.update();
+        this.lookAtPoint(center.x, center.y, center.z);
         this.draw();
       } else this.focus(center.x, center.y - extent * 0.38, center.z, extent, venue ? 1.4 : 2.6);
     } else this.focus(prop.x, this.groundAt(prop, venue) + prop.lift - Math.max(0, size * 0.38 - 5), prop.z, size);
@@ -462,11 +444,93 @@ export class StudioPreview {
     this.gizmo.setScaleSnap(enabled ? 0.1 : null);
   }
 
-  private readonly shiftSnap = (event: KeyboardEvent) => {
-    if (event.key !== 'Shift') return;
-    this.temporarilyFree = event.shiftKey;
-    this.configureSnap();
-    this.draw();
+  private static readonly FLY_KEY_CODES = new Set([
+    'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE',
+    'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
+  ]);
+
+  private cameraAltitude(): number {
+    const groundY = this.terrain
+      ? this.terrain.heightAt(this.camera.position.x, this.camera.position.z)
+      : this.ground.position.y;
+    return Math.max(4, Math.abs(this.camera.position.y - groundY));
+  }
+
+  private clampCameraBounds(): void {
+    this.camera.position.x = clamp(this.camera.position.x, -9500, 9500);
+    this.camera.position.z = clamp(this.camera.position.z, -9500, 9500);
+    this.camera.position.y = clamp(this.camera.position.y, -200, 4500);
+  }
+
+  private lookAtPoint(x: number, y: number, z: number): void {
+    this.camera.lookAt(x, y, z);
+    this.flyEuler.setFromQuaternion(this.camera.quaternion, 'YXZ');
+    this.flyEuler.z = 0;
+    this.flyEuler.x = clamp(this.flyEuler.x, -this.MAX_FLY_PITCH, this.MAX_FLY_PITCH);
+    this.camera.quaternion.setFromEuler(this.flyEuler);
+  }
+
+  public stopFlight(): void {
+    this.flyKeys.clear();
+    this.camDrag = undefined;
+    cancelAnimationFrame(this.flyFrame);
+    this.flyFrame = 0;
+  }
+
+  private readonly tickFlight = (now: number) => {
+    this.flyFrame = 0;
+    if (!this.flyKeys.size || !this.callbacks.canInteract()) {
+      this.flyKeys.clear();
+      return;
+    }
+    const dt = this.flyLastTime ? Math.min(0.05, Math.max(0.001, (now - this.flyLastTime) / 1000)) : 1 / 60;
+    this.flyLastTime = now;
+    this.flyForward.set(0, 0, -1).applyQuaternion(this.camera.quaternion);
+    this.flyRight.set(1, 0, 0).applyQuaternion(this.camera.quaternion);
+    this.flyMove.set(0, 0, 0);
+    if (this.flyKeys.has('KeyW') || this.flyKeys.has('ArrowUp')) this.flyMove.add(this.flyForward);
+    if (this.flyKeys.has('KeyS') || this.flyKeys.has('ArrowDown')) this.flyMove.sub(this.flyForward);
+    if (this.flyKeys.has('KeyD') || this.flyKeys.has('ArrowRight')) this.flyMove.add(this.flyRight);
+    if (this.flyKeys.has('KeyA') || this.flyKeys.has('ArrowLeft')) this.flyMove.sub(this.flyRight);
+    if (this.flyKeys.has('KeyE')) this.flyMove.y += 1;
+    if (this.flyKeys.has('KeyQ')) this.flyMove.y -= 1;
+    if (this.flyMove.lengthSq() > 0) {
+      this.flyMove.normalize();
+      const boost = this.temporarilyFree ? 2.8 : 1.0;
+      const speed = clamp(this.cameraAltitude() * 0.9, 18, 180) * boost;
+      this.camera.position.addScaledVector(this.flyMove, speed * dt);
+      this.clampCameraBounds();
+      this.draw();
+    }
+    this.flyFrame = requestAnimationFrame(this.tickFlight);
+  };
+
+  private readonly handleKeyDown = (event: KeyboardEvent) => {
+    if (event.key === 'Shift') {
+      this.temporarilyFree = true;
+      this.configureSnap();
+      this.draw();
+      return;
+    }
+    if (!this.callbacks.canInteract() || event.ctrlKey || event.metaKey || event.altKey) return;
+    if ((event.target as HTMLElement | null)?.matches('input, select, textarea')) return;
+    if (!StudioPreview.FLY_KEY_CODES.has(event.code)) return;
+    event.preventDefault();
+    this.flyKeys.add(event.code);
+    if (!this.flyFrame) {
+      this.flyLastTime = performance.now();
+      this.flyFrame = requestAnimationFrame(this.tickFlight);
+    }
+  };
+
+  private readonly handleKeyUp = (event: KeyboardEvent) => {
+    if (event.key === 'Shift') {
+      this.temporarilyFree = false;
+      this.configureSnap();
+      this.draw();
+      return;
+    }
+    this.flyKeys.delete(event.code);
   };
 
   private selectedObject(): PreviewObject | undefined {
@@ -516,7 +580,7 @@ export class StudioPreview {
     const mode = this.activeNode ? 'translate' : this.mode;
     this.gizmo.setMode(mode);
     this.gizmo.setSpace(mode === 'translate' ? 'world' : 'local');
-    this.gizmo.showY = !(this.activeNode?.selection.type === 'pit-point' &&
+    this.gizmo.showY = this.activeNode?.selection.type !== 'line' && !(this.activeNode?.selection.type === 'pit-point' &&
       (this.activeNode.selection.at === 0 || this.activeNode.selection.at === 1));
     const object = this.placing || this.brush ? undefined : this.selectedObject();
     const grounded = !!object?.wrapper.userData.deck;
@@ -638,9 +702,8 @@ export class StudioPreview {
     if (this.brush) return;
     this.setRay(event);
     if (this.placing) {
-      const layers = this.terrain ? [this.road, this.terrain.group] : [this.ground];
-      const hit = this.ray.intersectObjects(layers, true)[0];
-      if (hit) this.callbacks.place(hit.point, this.editOptions(hit.point, 'XZ', event.shiftKey));
+      const point = this.surfaceAt(event);
+      if (point) this.callbacks.place(point, this.editOptions(point, 'XZ', event.shiftKey));
       return;
     }
     let closest = 11, clicked: PreviewNode | undefined;
@@ -698,8 +761,11 @@ export class StudioPreview {
 
   private surfaceAt(event: MouseEvent): THREE.Vector3 | undefined {
     this.setRay(event);
-    const layers = this.terrain ? [this.road, this.terrain.group] : [this.ground];
-    return this.ray.intersectObjects(layers, true)[0]?.point;
+    this.ray.firstHitOnly = true;
+    const road = this.ray.intersectObjects(this.pickSurfaces, false)[0];
+    this.ray.firstHitOnly = false;
+    if (road) return road.point;
+    return this.ray.intersectObject(this.terrain?.group ?? this.ground, true)[0]?.point;
   }
 
   private showBrush(point?: THREE.Vector3): void {
@@ -728,67 +794,104 @@ export class StudioPreview {
     const center = bounds.getCenter(new THREE.Vector3());
     const size = bounds.getSize(new THREE.Vector3());
     const distance = Math.max(100, size.length() * 1.12);
-    this.controls.target.copy(center);
     this.camera.position.copy(center).add(new THREE.Vector3(-0.54 * distance, 0.85 * distance, 0.72 * distance));
-    this.controls.update();
+    this.lookAtPoint(center.x, center.y, center.z);
     this.draw();
   }
 
   zoom(factor: number): void {
-    this.camera.position.sub(this.controls.target).multiplyScalar(1 / factor).add(this.controls.target);
-    this.controls.update();
+    const dir = factor >= 1 ? 1 : -1;
+    const step = clamp(this.cameraAltitude() * 0.25, 6, 90);
+    this.flyForward.set(0, 0, -1).applyQuaternion(this.camera.quaternion);
+    this.camera.position.addScaledVector(this.flyForward, dir * step);
+    this.clampCameraBounds();
     this.draw();
   }
 
   focus(x: number, y: number, z: number, size: number, distanceFactor = 2.6): void {
     const distance = Math.max(3, size * distanceFactor);
-    this.controls.target.set(x, y + size * 0.38, z);
-    this.camera.position.copy(this.controls.target).add(new THREE.Vector3(-distance * 0.8, distance * 0.46, distance));
-    this.controls.update();
+    const ty = y + size * 0.38;
+    this.camera.position.set(x - distance * 0.8, ty + distance * 0.46, z + distance);
+    this.lookAtPoint(x, ty, z);
     this.draw();
   }
 
-  async render(project: StudioProject, track: TrackSpline | undefined, models: StudioModels, layout: SceneryLayout): Promise<void> {
+  renderLines(track: TrackSpline | undefined, lines: StudioProject['lines']): void {
+    if (track && track === this.renderedTrack) {
+      const nextLinesKey = JSON.stringify(lines ?? []);
+      if (nextLinesKey !== this.customLinesKey) {
+        if (this.customLinesGroup) {
+          disposeStudioObjects(this.customLinesGroup);
+          this.road.remove(this.customLinesGroup);
+        }
+        this.customLinesKey = nextLinesKey;
+        this.customLinesGroup = buildCustomLines(track, lines, true);
+        this.road.add(this.customLinesGroup);
+        this.draw();
+      }
+    }
+  }
+
+  async render(project: StudioProject, track: TrackSpline | undefined, models: StudioModels, layout: SceneryLayout, lines = project.lines): Promise<void> {
     const revision = ++this.revision;
     if (this.displayed?.id !== project.id) this.cancelTransform();
     this.displayed = project;
     if (track !== this.renderedTrack) {
       this.container.dataset.scene = 'loading';
-      const venue = track && MAPPED_CIRCUITS.find(circuit => circuit.id === project.source);
+      const venue = track && CIRCUIT_CATALOG.find(circuit => circuit.id === project.source);
       if (venue && !this.venues.has(venue.id)) {
         const loading = loadSpaLandscape(venue.landscape);
         this.venues.set(venue.id, loading);
         void loading.catch(() => this.venues.delete(venue.id));
       }
-      const [cover, landscape] = await Promise.all([this.cover, venue && this.venues.get(venue.id), venue && prepareVenueModels(venue.id)]);
+      const [cover, landscape] = await Promise.all([this.cover, venue && this.venues.get(venue.id), venue && prepareVenueModels(venue.id), loadSurfaces()]);
       if (revision !== this.revision) return;
       this.clearRoad();
       this.renderedTrack = track;
       if (track) {
-        const authored = Boolean(project.kerbs);
-        const pavement = studioAsphalt(project.finish).clone();
-        this.road.add(roadMesh(track, true, authored), roadMesh(track, false, authored, pavement));
-        const paint=venue && buildVenueRunoffPaint(track,venue.id);
+        const surface = buildRoadSurface(this.road,track,cover,landscape,undefined,project);
+        this.indexSurface(surface.asphaltMesh);
+        this.indexSurface(surface.runoffMesh);
+        const paint = buildVenueRunoffPaint(track,venue?.id ?? 'studio',surface.edgeL,surface.edgeR,venue?.landscape.accent);
         if (paint) this.road.add(paint);
-        if (authored && track.kerbZones.length) this.road.add(new THREE.Mesh(editedKerbGeometry(track),
-          new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide })));
-        if (track.pitLane.boxes) this.road.add(pitPreview(track, pavement, venue?.id));
         this.terrain = landscape ? buildSpaTerrain({ ...landscape, aerial: landscape.aerial.clone() }, cover, track)
           : buildValleyTerrain(track, cover.clone(), undefined, 'studio');
         this.environment.add(this.terrain.group);
-        this.road.add(buildVergeFill(track, this.terrain.heightAt));
+        const crossing = venue && buildGradeStructures(track, venue.id, this.terrain.heightAt);
+        if (crossing) this.environment.add(crossing);
+        const {textures,roadMap,edgeL,edgeR,runoffMesh} = surface;
+        if (track.pitLane.boxes) {
+          const pit = new THREE.Group();
+          pit.name = 'Pit preview';
+          pit.userData.studioPit = true;
+          const structures = buildPitStructures(track,false,venue?.id);
+          pit.add(structures.group);
+          addPitLane(pit,track,roadMap,textures.pitConcreteMap,textures.pitConcreteNormalMap,
+            this.terrain,structures.isOccupied,venue?.landscape);
+          pit.add(buildPitMergePaint(track,true,venue?.id));
+          this.road.add(pit);
+          for (const name of ['Mapped Spa pit lane','Paved garage apron']) {
+            const mesh = pit.getObjectByName(name);
+            if (mesh instanceof THREE.Mesh) this.indexSurface(mesh);
+          }
+        }
+        this.road.add(buildTrackBarriers(track, textures.barrierMap.clone(), textures.fenceMap.clone(), textures.barrierNormalMap.clone(), {
+          venueId: venue?.id, terrainHeight: this.terrain.heightAt, brakingPoints: venue?.landscape.brakingPoints,
+        }));
+        if (!surface.pavedStreet) this.road.add(buildVergeFill(track,this.terrain.heightAt,runoffMesh.material,edgeL,edgeR));
         const pits = track.pitLane.boxes ? (x: number, z: number) => {
           const pit = track.getPitLocation(x, z);
-          return Boolean(pit && pit.offset > 0 && pit.offset < track.getPitApronWidth(pit.s) + track.getPitGarageDepth(pit.s));
+          return Boolean(pit && track.pitSide * pit.offset > 0 && track.pitSide * pit.offset < track.getPitApronWidth(pit.s) + track.getPitGarageDepth(pit.s));
         } : undefined;
-        const objects = venue && landscape ? buildMappedTrackside(track, this.terrain, venue.landscape, undefined, true) : undefined;
+        const items = venue ? venueSceneryItems(track,venue.landscape,true) : [];
+        const objects = venue && landscape ? buildMappedTrackside(track, this.terrain, venue.landscape, undefined, true, undefined, items) : undefined;
         const occupied = (x: number, z: number) => Boolean(pits?.(x, z) || objects?.isOccupied(x, z));
         this.grass = buildTrackGrass(createFoliagePlacement(track, this.terrain, this.props, occupied), 1, project.grass);
         this.grassPaint = project.grass;
         this.environment.add(this.grass.group);
         if (venue && landscape && objects) {
           this.environment.add(objects.group);
-          const defaults = new Map(venueSceneryItems(track, venue.landscape).map(item => [item.id, originalSceneryTransform(item)]));
+          const defaults = new Map(items.map(item => [item.id, originalSceneryTransform(item)]));
           for (const wrapper of objects.group.children as THREE.Group[]) {
             const id = wrapper.userData.studioVenueId as string | undefined;
             const initial = id ? defaults.get(id) : undefined;
@@ -801,17 +904,35 @@ export class StudioPreview {
     const forestProps = JSON.stringify(layout.buildings.map(site => site.outline));
     if (track && this.terrain && (this.forestSettings !== project.forest || this.forestProps !== forestProps ||
         (!this.forest && !this.woodland && this.woodlandSource))) {
+      const atlas = (project.forest || this.woodlandSource) && await loadForestAtlas(project.source, project.forest?.style);
+      if (revision !== this.revision) return;
       this.forest?.dispose();
       this.woodland?.dispose();
       this.forest = this.woodland = undefined;
       this.forestSettings = project.forest;
       this.forestProps = forestProps;
       this.trees = undefined;
+      if (project.forest && atlas) {
+        this.trees = forestSites(track,project.forest,project.props);
+        this.forest = buildForest(this.trees, atlas, {
+          heightAt: this.terrain.heightAt,
+          canopyBlocked: (x, z, r) => Boolean(treeClearance(x, z, r, layout.buildings)),
+        });
+        this.environment.add(this.forest.group);
+      } else if (this.woodlandSource && atlas) {
+        this.trees = this.woodlandSource;
+        this.woodland = buildForest(this.trees, atlas, {
+          mapped:true, editable:true, edits:project.venueScenery, heightAt:this.terrain.heightAt,
+          canopyBlocked:(x,z,r) => Boolean(treeClearance(x,z,r,layout.buildings,track)),
+        });
+        this.environment.add(this.woodland.group);
+      }
     }
     if (this.grassPaint !== project.grass) {
       this.grassPaint = project.grass;
       this.grass?.setPaint(project.grass);
     }
+    this.renderLines(track, lines);
     const base = Math.min(0, ...project.points.map(point => point.y)) - 3;
     this.ground.position.y = base;
     this.ground.visible = !this.terrain;
@@ -862,6 +983,12 @@ export class StudioPreview {
   private readonly draw = () => {
     cancelAnimationFrame(this.frame);
     this.frame = requestAnimationFrame(() => {
+      const hover = this.hover;
+      if (hover) {
+        this.hover = undefined;
+        const hit = this.surfaceAt(hover);
+        this.snapMarker = hit && this.callbacks.placementSnap(hit, this.editOptions(hit, 'XZ', hover.shiftKey));
+      }
       const point = this.pivot.position;
       this.grid.visible = Boolean(this.gizmo.object && this.snap && this.gizmo.mode === 'translate' && !this.temporarilyFree);
       if (this.grid.visible) {
@@ -878,6 +1005,8 @@ export class StudioPreview {
   };
 
   private clearRoad(): void {
+    for (const mesh of this.pickSurfaces) delete mesh.geometry.boundsTree;
+    this.pickSurfaces.length = 0;
     this.woodland?.dispose();
     this.forest?.dispose();
     disposeStudioObjects(this.road, this.environment);
@@ -891,6 +1020,8 @@ export class StudioPreview {
     this.forestSettings = undefined;
     this.woodlandSource = undefined;
     this.grass = undefined;
+    this.customLinesGroup = undefined;
+    this.customLinesKey = '';
     this.trees = undefined;
     this.selectedTree = undefined;
     this.woodlandEdits.clear();
@@ -899,9 +1030,9 @@ export class StudioPreview {
   dispose(): void {
     this.revision++;
     this.listeners.abort();
+    this.stopFlight();
     cancelAnimationFrame(this.frame);
     this.observer.disconnect();
-    this.controls.dispose();
     this.gizmo.dispose();
     this.clearRoad();
     disposeStudioObjects(this.outline, this.treeBounds, this.brushRing, this.guide, this.grid);

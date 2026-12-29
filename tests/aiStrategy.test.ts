@@ -73,3 +73,34 @@ it('matches full pedal and beats a delayed exit (gt)', () => {
   expect(minThrottle).toBe(1);
   expect(ai.telemetry.speedKmh).toBeGreaterThan(player.telemetry.speedKmh - 0.5);
 }, 20000);
+
+it.each([-1, 1])('takes the open side of a stopped car without waiting behind it (side %i)', side => {
+  const track = new TrackSpline([[0,0],[0,-500],[0,-1000],[0,-1500],[0,-2000],[500,-2000],[500,0]]
+    .map(([x,z]) => ({ x, z, y: 0, width: 12, bankingDeg: 0, runoffLeft: 5, runoffRight: 5 })),
+    [], { entryS: 0, exitS: 100, lateralOffset: 10, speedLimitMs: 20 });
+  const driver = new AiDriver({ name: 'Legend', skill: 1.08 });
+  const ground = track.queryGround.bind(track);
+  const cars = [new VehiclePhysics(), new VehiclePhysics()];
+  const [ai, blocker] = cars;
+  const start = track.getSampleAtS(800);
+  const obstacle = track.getSampleAtS(875);
+  ai.reset(start.pos, 0, start.s, start.normal);
+  ai.velocity.z = -40;
+  ai.telemetry.speedMs = 40;
+  ai.wheelOmega.fill(40 / ai.spec.tyreRadiusRearM);
+  ai.powertrain.gear = 4;
+  blocker.reset({ ...obstacle.pos, x: obstacle.pos.x + side * 1.5 }, 0, obstacle.s, obstacle.normal);
+  blocker.telemetry.trackOffset = side * 1.5;
+  let clearance = Infinity;
+  for (let step = 0; step < 2.5 / PHYSICS_DT; step++) {
+    const controls = driver.computeRaceInputs(ai, track, cars, PHYSICS_DT);
+    ai.step(controls, ground, { wetness: 0, slipstreamFactor: 0 });
+    if (Math.abs(ai.telemetry.trackS - obstacle.s) < 5) {
+      clearance = Math.min(clearance, side * (blocker.telemetry.trackOffset - ai.telemetry.trackOffset));
+    }
+  }
+  expect(ai.telemetry.trackS).toBeGreaterThan(obstacle.s + 8);
+  expect(ai.telemetry.speedMs).toBeGreaterThan(36);
+  expect(clearance).toBeGreaterThan(2.5);
+  expect(ai.telemetry.onTrack).toBe(true);
+});

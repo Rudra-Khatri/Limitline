@@ -1,4 +1,4 @@
-import { isBoard, circuitAsset, corridorBlocker, isStand } from '../track/circuitAssets';
+import { treeCorridorBlocker, isBoard, circuitAsset, corridorBlocker, isStand } from '../track/circuitAssets';
 import { buildingNear, buildingsOverlap, buildingSite, pitBuildingSites, rectangleOutline, type BuildingSite } from '../track/buildingSites';
 import type { VenueSceneryItem } from '../track/spaTrackside';
 import type { TrackSpline } from '../track/trackSpline';
@@ -27,9 +27,9 @@ export function propBuildingSite(prop: StudioProp, footprint: AssetFootprint | u
 }
 
 export function treeClearance(
-  x: number, z: number, radius: number, buildings: readonly BuildingSite[],
+  x: number, z: number, radius: number, buildings: readonly BuildingSite[], track?: TrackSpline,
 ): BuildingSite | undefined {
-  return buildings.find(site => buildingNear(site, x, z, radius + 0.6));
+  return (track && treeCorridorBlocker(track,x,z,radius)) ?? buildings.find(site => buildingNear(site, x, z, radius + 0.6));
 }
 
 export function propTreeRadius(prop: StudioProp, size: AssetFootprint | undefined): number | undefined {
@@ -64,7 +64,7 @@ export function sceneryLayout(track: TrackSpline | undefined, venueItems: readon
   for (const prop of props) {
     const radius = propTreeRadius(prop, sizes.get(prop.assetId));
     if (radius === undefined) continue;
-    const blocker = treeClearance(prop.x, prop.z, radius, buildings);
+    const blocker = treeClearance(prop.x, prop.z, radius, buildings, track);
     if (blocker) blocked.set(`prop:${prop.id}`, blocker);
   }
   return { buildings, blocked };

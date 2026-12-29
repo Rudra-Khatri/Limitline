@@ -64,11 +64,11 @@ export async function loadSpaLandscape(profile?: CircuitLandscapeProfile, region
   const loadTexture = (name: string): Promise<THREE.Texture> => textures.loadAsync(base + name).catch((cause: unknown) => {
     throw new Error(`Could not load circuit texture ${name}.`, { cause });
   });
-  const [relief, aerial] = await Promise.all([
+  const [treePositions, relief, aerial] = await Promise.all([
+    profile ? loadMappedWoodland(profile.id) : new Float32Array(0),
     load(`${path}relief.bin`),
     loadTexture(`${path}${profile ? 'ground.webp' : 'ardennes-aerial.webp'}`),
   ]);
-  const treePositions = new Float32Array(0);
   const cells = GRID_SIZE ** 2;
   if (relief.byteLength !== cells * 4) {
     throw new Error('The circuit terrain data is incomplete.');
@@ -105,12 +105,10 @@ export function buildSpaTerrain(landscape: SpaLandscape, detail: THREE.Texture, 
   const cradleDistSq = new Float32Array(cellCount).fill(Infinity);
   const cradleBedY = new Float32Array(cellCount);
   const cradleBarrier = new Float32Array(cellCount);
-  const cradleOuter = 20;
-  const isMonaco = landscape.profile?.id === 'district-04';
+  const cradleOuter = 28;
   const trackTileBoxes: THREE.Box2[] = [];
   for (let i = 0; i < track.samples.length; i += 2) {
     const s = track.samples[i];
-    if (isMonaco && s.s >= 1595 && s.s <= 1895) continue; // Keep hillside intact over harbour tunnel.
     const maxBar = Math.max(-s.leftBarrier, s.rightBarrier);
     const radius = maxBar + cradleOuter;
     const radiusSq = radius * radius;
@@ -120,8 +118,8 @@ export function buildSpaTerrain(landscape: SpaLandscape, detail: THREE.Texture, 
     const z1 = Math.min(GRID_SIZE - 1, Math.ceil((s.pos.z + radius - minZ) / STEP_M));
     if (i % 12 === 0) {
       trackTileBoxes.push(new THREE.Box2(
-        new THREE.Vector2(s.pos.x - maxBar - 18, s.pos.z - maxBar - 18),
-        new THREE.Vector2(s.pos.x + maxBar + 18, s.pos.z + maxBar + 18),
+        new THREE.Vector2(s.pos.x - maxBar - 24, s.pos.z - maxBar - 24),
+        new THREE.Vector2(s.pos.x + maxBar + 24, s.pos.z + maxBar + 24),
       ));
     }
     const bank = Math.sin(s.bankingRad);
@@ -138,7 +136,7 @@ export function buildSpaTerrain(landscape: SpaLandscape, detail: THREE.Texture, 
         const lat = dx * s.right.x + dz * s.right.z;
         const bedY = s.pos.y + clamp(lat, -s.halfWidth - 2, s.halfWidth + 2) * bank;
         // Skip cliffs far above tunnels or deep valleys far below elevated overpasses (e.g. Suzuka crossover).
-        if (soilH - bedY > 15 || bedY - soilH > 12) continue;
+        if (soilH - bedY > 18 || bedY - soilH > 14) continue;
         if (d2 >= cradleDistSq[v]) continue;
         cradleDistSq[v] = d2;
         cradleBedY[v] = bedY;
@@ -153,11 +151,11 @@ export function buildSpaTerrain(landscape: SpaLandscape, detail: THREE.Texture, 
     const d2 = cradleDistSq[v];
     if (!Number.isFinite(d2)) continue;
     const dist = Math.sqrt(d2);
-    const inner = cradleBarrier[v] + 1.6;
+    const inner = cradleBarrier[v] + STEP_M * 1.5;
     const outer = cradleBarrier[v] + cradleOuter;
     if (dist >= outer) continue;
     const soilH = landscape.elevation[v] * heightScale;
-    const cut = Math.min(0, cradleBedY[v] - 0.72 - soilH);
+    const cut = Math.min(0, cradleBedY[v] - 0.90 - soilH);
     cradleDelta[v] = dist <= inner ? cut : lerp(cut, 0, smoothstep(inner, outer, dist));
   }
 
@@ -181,15 +179,15 @@ export function buildSpaTerrain(landscape: SpaLandscape, detail: THREE.Texture, 
     const engraved = engraveHeight(x, z, soil);
     const pit = track.getPitLocation(x, z);
     if (!pit) return engraved;
-    const right = pit.offset > 0;
-    const width = right ? track.getPitApronWidth(pit.s) : track.pitLane.halfWidth ?? 3.6;
+    const right = track.pitSide * pit.offset > 0;
+    const width = right ? track.getPitApronWidth(pit.s) : track.getPitLaneHalfWidth(pit.s);
     const edge = pit.distance - width;
     const garage = right ? track.getPitGarageDepth(pit.s) : 0;
     const edgeDistance = edge - garage;
     if (edgeDistance >= 5.4) return engraved;
     const road = track.queryGround(x, z);
     const rise = Math.max(0, edgeDistance - 1.25) ** 2 * 0.055;
-    const grade = Math.min(engraved, road.groundY - 0.35 + rise);
+    const grade = Math.min(engraved, road.groundY - 0.75 + rise);
     return lerp(grade, engraved, smoothstep(1.25, 5.4, edgeDistance));
   }
   for (let gz = 0; gz < GRID_SIZE - 1; gz += TILE_CELLS) {

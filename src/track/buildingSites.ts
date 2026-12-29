@@ -92,9 +92,9 @@ export const pitGarageDepth = (track: TrackSpline) => track.pitLane.garageDepth 
 export function pitGarageBay(track: TrackSpline, index: number) {
   const halfBay = track.pitLane.boxes!.spacingM / 2;
   const s = track.getPitBoxDistance(index);
-  const start = track.getPitStation(s - halfBay, garageFrontage(track, s - halfBay))!;
-  const end = track.getPitStation(s + halfBay, garageFrontage(track, s + halfBay))!;
-  const a = start.position, b = end.position;
+  const start = track.getPitStation(s - halfBay, track.pitSide * garageFrontage(track, s - halfBay))!;
+  const end = track.getPitStation(s + halfBay, track.pitSide * garageFrontage(track, s + halfBay))!;
+  const [a,b] = track.pitSide < 0 ? [end.position,start.position] : [start.position,end.position];
   const chord = Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
   const x = (a.x + b.x) / 2, z = (a.z + b.z) / 2;
   const depth = pitGarageDepth(track);

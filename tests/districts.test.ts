@@ -3,12 +3,11 @@ import { expect,it } from 'vitest';
 import { DISTRICT_CIRCUITS, MAPPED_CIRCUITS } from '../src/track/mappedCircuits';
 import { districtModels,districts,detailPairs } from '../src/track/districtAssets';
 import { venueSceneryItems } from '../src/track/spaTrackside';
-import { buildingNear } from '../src/track/buildingSites';
-import { sceneryLayout, venueBuildingSite } from '../src/studio/sceneryLayout';
+import { sceneryLayout } from '../src/studio/sceneryLayout';
 import catalog from '../scripts/roomCatalog.json';
 
-it('ships all 425 district meshes including matching distance variants',()=>{
-  expect(Object.keys(districtModels).length+detailPairs.size).toBe(425);
+it('ships all 412 district meshes including matching distance variants',()=>{
+  expect(Object.keys(districtModels).length+detailPairs.size).toBe(412);
   for(const [id,model] of Object.entries(districtModels)) {
     for(const suffix of detailPairs.has(id)?['','_LOD1']:['']) {
       const file=readFileSync('public/assets/'+model.file.replace('.glb',suffix+'.glb'));
@@ -79,22 +78,5 @@ it('keeps the Suzuka underpass and overpass separate in physics',()=>{
   for(const p of [lower,upper]) {
     const ground=track.queryGround(p.x,p.z,undefined,0,p.y);
     expect(Math.abs(ground.groundY-p.y)).toBeLessThan(0.2);
-  }
-});
-
-it('keeps Monaco trackside structures clear of the wall above the harbour chicane', () => {
-  const circuit = DISTRICT_CIRCUITS.find(c => c.id === 'district-04')!;
-  const track = circuit.createTrack();
-  const sites = venueSceneryItems(track, circuit.landscape)
-    .filter(item => item.modules && !item.modules.board)
-    .map(item => venueBuildingSite(item)!);
-  expect(sites.length).toBeGreaterThan(0);
-  for (const { s, pos, right, rightBarrier } of track.samples) {
-    if (s < 450 || s > 700) continue;
-    for (const offset of [2.85, 4, 5.25, 10, 16]) {
-      const x = pos.x + right.x * (rightBarrier + offset);
-      const z = pos.z + right.z * (rightBarrier + offset);
-      expect(sites.find(site => buildingNear(site, x, z, 0))).toBeUndefined();
-    }
   }
 });

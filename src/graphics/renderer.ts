@@ -1,4 +1,5 @@
 import type { TimeOfDay } from '../core/timeOfDay';
+import { GpuTimer } from '../telemetry/driveReport';
 import { ResolutionControl } from './resolutionControl';
 import { playerShadow } from './playerShadow';
 import type { VehiclePhysicalSpec } from '../physics/vehicleConfig';
@@ -13,12 +14,12 @@ import { clamp, smoothstep } from '../core/math';
 import { filterCarSpecular } from './specularAntialiasing';
 import type { GraphicsSettings, PerformanceMetrics } from '../core/types';
 import { aerialPerspective } from './atmosphere';
-import { setPaintLighting } from './paint';
+import { getPaintLighting, setPaintLighting } from './paint';
 import { configureCarKtx2 } from './ktx2';
 import { getProceduralTextures, setProceduralTextureAnisotropy, setTextureAnisotropyLimit } from './textureGenerator';
 import { setBarrierTextureAnisotropy } from '../track/barrierTextures';
 import { setDebrisBarrierAnisotropy } from '../track/debrisBarrier';
-import { bloomStrength, GRAPHICS_PRESETS, resolutionFloor, resolveSunGlareEnabled, usesDynamicResolution } from './graphicsSettings';
+import { bloomStrength, GRAPHICS_PRESETS, samplingFloor, samplingPreset, resolveSunGlareEnabled, useCompactPost, usesDynamicResolution } from './graphicsSettings';
 import { renderPhotoSamples } from './photoSampling';
 import type { PhotoSettings } from './photoSettings';
 import { TrackRenderPass, type PhotoEffects, type PostEffects } from './trackRenderPass';
@@ -28,7 +29,7 @@ import { isPhoneViewport } from '../ui/viewport';
 const eyeCamDir = new THREE.Vector3();
 const shadowLook = new THREE.Vector3();
 
-const SUN_DISTANCE = 150;
+const SUN_DISTANCE = 220;
 const SHOWROOM_EXPOSURE = 1.0;
 const TRACK_EXPOSURE = 1.04;
 const SKY_BOUNCE = 0xbad7ff;
@@ -39,6 +40,20 @@ const SUN_AXES = [VALLEY_SUN_DIRECTION, GOLDEN_SUN_DIRECTION].map(direction => {
 });
 const SHOWROOM_FOV = 39;
 const SHOWROOM_COLOR = 0x2e4147;
+const PORTRAIT_ANGLE = 2.17;
+const PORTRAIT_PITCH = 0.32;
+const PORTRAIT_FOV = 19;
+const PORTRAIT_FILL = 0.97;
+const WORKSHOP_PAINT_LIGHTING = {
+  keyDir: new THREE.Vector3(5, 6.5, -5),
+  keyColor: 0xfff5ea,
+  keyIntensity: 1.05,
+  fillDir: new THREE.Vector3(-3.5, 5.5, 6),
+  fillColor: 0xe6f0ff,
+  fillIntensity: 0.78,
+  envGain: 1.08,
+  sunGated: false,
+};
 const OVERCAST_SUN = new THREE.Color(0xd9e5f5);
 const OVERCAST_SKY = new THREE.Color(0xa9bed5);
 const WET_HAZE = new THREE.Color(0xbac5cb);
@@ -100,7 +115,10 @@ export class SimRenderer {
   private highComposer?: HighComposer;
   private lastAnisotropy = 0;
   private lastAnisotropyKey = '';
+  private gpuTimer?: GpuTimer;
+  private gpuFrame = 0;
   private readonly onContextRestored = () => {
+    this.gpuTimer = undefined;
     this.trackRenderPass?.detectSupport();
     this.highComposer?.dispose();
     this.highComposer = undefined;
@@ -151,7 +169,9 @@ export class SimRenderer {
 
   constructor(canvas: HTMLCanvasElement, initialSettings: GraphicsSettings, private readonly spielberg = false) {
     this.currentSettings = { ...initialSettings };
-    this.effectiveResScale = clamp(initialSettings.resolutionScale, resolutionFloor(initialSettings.preset), 1);
+    this.effectiveResScale = samplingPreset(initialSettings) === 'high'
+      ? highPixelRatio() * initialSettings.resolutionScale
+      : clamp(initialSettings.resolutionScale, samplingFloor(initialSettings), 1);
 
     this.renderer = new THREE.WebGLRenderer({
       canvas,
@@ -397,7 +417,7 @@ export class SimRenderer {
     this.workshopStage.add(studio, ground);
     // Sculpted 3-point automotive key / negative-fill / rear-rim lighting for clear form contrast.
     for (const [color, intensity, x, y, z] of [
-      [0xfff5ea, 3.35, 5, 6.5, -5], [0xc8dcff, 0.58, -6, 2.5, -3], [0xeef5ff, 2.1, -3.5, 5.5, 6],
+      [0xfff5ea, 2.45, 5, 6.5, -5], [0xc8dcff, 0.58, -6, 2.5, -3], [0xeef5ff, 1.45, -3.5, 5.5, 6],
     ]) {
       const light = new THREE.DirectionalLight(color, intensity);
       light.position.set(x, y, z);
@@ -605,15 +625,16 @@ export class SimRenderer {
   }
 
   private updateShadowFrustum(): void {
-    // Tighter shadow frustums cut shadow-pass triangles by 45-71% while boosting texel density 2.3x-3.8x.
-    // High uses a tight 24m frustum (±12m) around player + nearby cars to eliminate shadow-acne striping.
+    // Wide shadow frustums ensure grandstands, pit buildings, gantries, overhead bridges,
+    // and FIA catch fences cast complete, unclipped shadows across the tarmac & kerbs.
     const isHigh = this.currentSettings.preset === 'high';
-    const extent = this.showroomActive ? 5.6 : this.playerOnly ? 7 : isHigh ? 12 : [18, 22, 28, 38, 46][this.currentSettings.shadowQuality];
+    const isMedium = this.currentSettings.preset === 'medium';
+    const extent = this.showroomActive ? 5.6 : this.playerOnly ? 7 : isHigh ? 62 : isMedium ? 48 : [18, 30, 38, 48, 62][this.currentSettings.shadowQuality];
     const camera = this.sunLight.shadow.camera;
     camera.left = camera.bottom = -extent;
     camera.right = camera.top = extent;
-    camera.near = this.showroomActive ? 65 : SUN_DISTANCE - extent - 18;
-    camera.far = this.showroomActive ? 116 : SUN_DISTANCE + extent + 10;
+    camera.near = this.showroomActive ? 65 : 25;
+    camera.far = this.showroomActive ? 160 : SUN_DISTANCE + extent + 120;
     camera.updateProjectionMatrix();
     this.renderer.shadowMap.needsUpdate = true;
   }
@@ -649,6 +670,10 @@ export class SimRenderer {
   private showroomPitch = 0.22;
   private showroomZoom = 1;
 
+  public get isWorkshopActive(): boolean {
+    return this.workshopActive;
+  }
+
   public setWorkshopActive(active: boolean): void {
     if (this.workshopActive === active) return;
     this.workshopActive = active;
@@ -664,23 +689,14 @@ export class SimRenderer {
     this.eyeAdaptation = 1.0;
     this.baseToneExposure = active ? 1.0 : SHOWROOM_EXPOSURE;
     this.renderer.toneMappingExposure = this.baseToneExposure;
-    this.scene.environmentIntensity = active ? 1.32 : this.reflectionIntensity() * 1.15;
+    this.scene.environmentIntensity = active ? 0.78 : this.reflectionIntensity() * 1.15;
     this.hemiLight.color.setHex(active ? 0xffffff : 0xe1efe7);
     this.hemiLight.groundColor.setHex(active ? 0x3b4958 : 0x283630);
     this.hemiLight.intensity = 0.08;
     this.sunLight.intensity = active ? 0 : 2.8;
     this.sunLight.castShadow = !active && this.renderer.shadowMap.enabled;
     if (active) {
-      setPaintLighting({
-        keyDir: new THREE.Vector3(5, 6.5, -5),
-        keyColor: 0xfff5ea,
-        keyIntensity: 1.05,
-        fillDir: new THREE.Vector3(-3.5, 5.5, 6),
-        fillColor: 0xe6f0ff,
-        fillIntensity: 0.78,
-        envGain: 1.08,
-        sunGated: false,
-      });
+      setPaintLighting(WORKSHOP_PAINT_LIGHTING);
     } else if (this.showroomActive) {
       setPaintLighting({
         keyDir: new THREE.Vector3(53, 64, 39),
@@ -725,6 +741,209 @@ export class SimRenderer {
     this.workshopDirty = true;
   }
 
+  public async captureCarPortrait(target: THREE.Object3D): Promise<Blob | null> {
+    const gl = this.renderer.getContext();
+    if (gl.isContextLost() || !gl.getContextAttributes()?.alpha) return null;
+
+    target.updateWorldMatrix(true, true);
+    const corners: THREE.Vector3[] = [];
+    const bounds = new THREE.Box3();
+    const collectCorners = (node: THREE.Object3D) => {
+      if (!node.visible) return;
+      if (node instanceof THREE.Mesh && node.geometry?.getAttribute('position')) {
+        if (!node.geometry.boundingBox) node.geometry.computeBoundingBox();
+        const box = node.geometry.boundingBox;
+        if (box && !box.isEmpty()) {
+          const { min, max } = box;
+          for (let mask = 0; mask < 8; mask++) {
+            const corner = new THREE.Vector3(
+              mask & 1 ? max.x : min.x,
+              mask & 2 ? max.y : min.y,
+              mask & 4 ? max.z : min.z,
+            ).applyMatrix4(node.matrixWorld);
+            corners.push(corner);
+            bounds.expandByPoint(corner);
+          }
+        }
+      }
+      for (const child of node.children) collectCorners(child);
+    };
+    collectCorners(target);
+    if (!corners.length || bounds.isEmpty()) return null;
+
+    const [maxWidth, maxHeight] = gl.getParameter(gl.MAX_VIEWPORT_DIMS) as Int32Array;
+    const maxSize = Math.min(this.renderer.capabilities.maxTextureSize, gl.getParameter(gl.MAX_RENDERBUFFER_SIZE));
+    const baseWidth = isPhoneViewport() ? 960 : 1200;
+    const width = Math.max(2, Math.min(baseWidth, maxWidth, maxSize));
+    const height = Math.max(1, Math.min(Math.round(width / 2), maxHeight, maxSize));
+    const portraitCanvas = document.createElement('canvas');
+    portraitCanvas.width = width;
+    portraitCanvas.height = height;
+    const ctx = portraitCanvas.getContext('2d');
+    if (!ctx) return null;
+
+    const dir = new THREE.Vector3(
+      Math.sin(PORTRAIT_ANGLE) * Math.cos(PORTRAIT_PITCH),
+      Math.sin(PORTRAIT_PITCH),
+      Math.cos(PORTRAIT_ANGLE) * Math.cos(PORTRAIT_PITCH),
+    );
+    const forward = dir.clone().negate();
+    const right = new THREE.Vector3().crossVectors(forward, THREE.Object3D.DEFAULT_UP).normalize();
+    const camUp = new THREE.Vector3().crossVectors(right, forward).normalize();
+    const tanHalfFov = Math.tan(THREE.MathUtils.degToRad(PORTRAIT_FOV / 2));
+    const aspect = width / height;
+    const aim = bounds.getCenter(new THREE.Vector3());
+    const offset = new THREE.Vector3();
+    let distance = 6;
+    for (let pass = 0; pass < 3; pass++) {
+      distance = 2;
+      for (const corner of corners) {
+        offset.subVectors(corner, aim);
+        const rx = Math.abs(offset.dot(right));
+        const ry = Math.abs(offset.dot(camUp));
+        const rz = offset.dot(forward);
+        distance = Math.max(
+          distance,
+          rx / (PORTRAIT_FILL * tanHalfFov * aspect) - rz,
+          ry / (PORTRAIT_FILL * tanHalfFov) - rz,
+        );
+      }
+      let minSx = Infinity, maxSx = -Infinity, minSy = Infinity, maxSy = -Infinity;
+      for (const corner of corners) {
+        offset.subVectors(corner, aim);
+        const z = distance + offset.dot(forward);
+        const sx = offset.dot(right) / (z * tanHalfFov * aspect);
+        const sy = offset.dot(camUp) / (z * tanHalfFov);
+        if (sx < minSx) minSx = sx;
+        if (sx > maxSx) maxSx = sx;
+        if (sy < minSy) minSy = sy;
+        if (sy > maxSy) maxSy = sy;
+      }
+      aim.addScaledVector(right, 0.5 * (minSx + maxSx) * distance * tanHalfFov * aspect);
+      aim.addScaledVector(camUp, 0.5 * (minSy + maxSy) * distance * tanHalfFov);
+    }
+
+    const prevShowroomVisible = this.showroomGroup.visible;
+    const prevTrackVisible = this.trackRootGroup.visible;
+    const prevWorkshopVisible = this.workshopStage.visible;
+    const prevWorkshopMeshes = this.workshopStage.children
+      .filter((child): child is THREE.Mesh => child instanceof THREE.Mesh)
+      .map(mesh => ({ mesh, visible: mesh.visible }));
+    const prevSkyVisible = this.sky?.mesh.visible;
+    const prevTargetVisible = target.visible;
+    const prevBackground = this.scene.background;
+    const prevFog = this.scene.fog;
+    const prevEnvironment = this.scene.environment;
+    const prevEnvIntensity = this.scene.environmentIntensity;
+    const prevExposure = this.renderer.toneMappingExposure;
+    const prevToneMapping = this.renderer.toneMapping;
+    const prevClearColor = this.renderer.getClearColor(new THREE.Color());
+    const prevClearAlpha = this.renderer.getClearAlpha();
+    const prevShadowEnabled = this.renderer.shadowMap.enabled;
+    const prevSunIntensity = this.sunLight.intensity;
+    const prevSunCastShadow = this.sunLight.castShadow;
+    const prevHemiVisible = this.hemiLight.visible;
+    const prevHemiColor = this.hemiLight.color.clone();
+    const prevHemiGround = this.hemiLight.groundColor.clone();
+    const prevHemiIntensity = this.hemiLight.intensity;
+    const prevPaintLighting = getPaintLighting();
+    const prevCamPos = this.camera.position.clone();
+    const prevCamQuat = this.camera.quaternion.clone();
+    const prevCamUp = this.camera.up.clone();
+    const prevCamFov = this.camera.fov;
+    const prevCamAspect = this.camera.aspect;
+    const prevCamNear = this.camera.near;
+    const prevCamFar = this.camera.far;
+    const prevCamView = this.camera.view ? { ...this.camera.view } : null;
+    const prevAutoClear = this.renderer.autoClear;
+    const prevPixelRatio = this.renderer.getPixelRatio();
+    const prevScissorTest = this.renderer.getScissorTest();
+
+    let rendered = false;
+    try {
+      this.showroomGroup.visible = false;
+      this.trackRootGroup.visible = false;
+      if (this.sky) this.sky.mesh.visible = false;
+      this.workshopStage.visible = true;
+      for (const { mesh } of prevWorkshopMeshes) mesh.visible = false;
+      target.visible = true;
+      this.scene.background = null;
+      this.scene.fog = null;
+      this.scene.environment = this.showroomEnvironment.texture;
+      this.scene.environmentIntensity = 0.78;
+      this.hemiLight.visible = true;
+      this.hemiLight.color.setHex(0xffffff);
+      this.hemiLight.groundColor.setHex(0x3b4958);
+      this.hemiLight.intensity = 0.08;
+      this.sunLight.intensity = 0;
+      this.sunLight.castShadow = false;
+      this.renderer.shadowMap.enabled = false;
+      this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      this.renderer.toneMappingExposure = 0.78;
+      this.renderer.autoClear = true;
+      this.renderer.setScissorTest(false);
+      this.renderer.setClearColor(0x000000, 0);
+      setPaintLighting(WORKSHOP_PAINT_LIGHTING);
+
+      this.camera.clearViewOffset();
+      this.camera.fov = PORTRAIT_FOV;
+      this.camera.aspect = aspect;
+      this.camera.near = 0.2;
+      this.camera.far = Math.max(40, distance * 4);
+      this.camera.up.set(0, 1, 0);
+      this.camera.position.copy(aim).addScaledVector(dir, distance);
+      this.camera.lookAt(aim);
+      this.camera.updateMatrixWorld();
+      this.camera.updateProjectionMatrix();
+
+      this.renderer.setDrawingBufferSize(width, height, 1);
+      this.renderer.setViewport(0, 0, width, height);
+      this.renderer.render(this.scene, this.camera);
+      if (!gl.isContextLost()) {
+        ctx.drawImage(this.renderer.domElement, 0, 0, width, height);
+        rendered = true;
+      }
+    } finally {
+      this.showroomGroup.visible = prevShowroomVisible;
+      this.trackRootGroup.visible = prevTrackVisible;
+      this.workshopStage.visible = prevWorkshopVisible;
+      for (const { mesh, visible } of prevWorkshopMeshes) mesh.visible = visible;
+      if (this.sky && prevSkyVisible !== undefined) this.sky.mesh.visible = prevSkyVisible;
+      target.visible = prevTargetVisible;
+      this.scene.background = prevBackground;
+      this.scene.fog = prevFog;
+      this.scene.environment = prevEnvironment;
+      this.scene.environmentIntensity = prevEnvIntensity;
+      this.renderer.toneMappingExposure = prevExposure;
+      this.renderer.toneMapping = prevToneMapping;
+      this.renderer.setClearColor(prevClearColor, prevClearAlpha);
+      this.renderer.shadowMap.enabled = prevShadowEnabled;
+      this.sunLight.intensity = prevSunIntensity;
+      this.sunLight.castShadow = prevSunCastShadow;
+      this.hemiLight.visible = prevHemiVisible;
+      this.hemiLight.color.copy(prevHemiColor);
+      this.hemiLight.groundColor.copy(prevHemiGround);
+      this.hemiLight.intensity = prevHemiIntensity;
+      setPaintLighting(prevPaintLighting);
+      this.camera.position.copy(prevCamPos);
+      this.camera.quaternion.copy(prevCamQuat);
+      this.camera.up.copy(prevCamUp);
+      this.camera.fov = prevCamFov;
+      this.camera.aspect = prevCamAspect;
+      this.camera.near = prevCamNear;
+      this.camera.far = prevCamFar;
+      this.camera.view = prevCamView;
+      this.renderer.autoClear = prevAutoClear;
+      this.renderer.setScissorTest(prevScissorTest);
+      this.renderer.setPixelRatio(prevPixelRatio);
+      this.resize();
+      this.camera.updateProjectionMatrix();
+    }
+
+    if (!rendered) return null;
+    return new Promise(resolve => portraitCanvas.toBlob(blob => resolve(blob), 'image/png'));
+  }
+
   public updateShowroomCamera(dt: number, carOrigin: THREE.Vector3): void {
     if (this.workshopActive && !this.workshopDirty) return;
     if (!this.workshopActive && !this.reducedMotion.matches) this.showroomTime += dt;
@@ -757,10 +976,13 @@ export class SimRenderer {
     const shadow = this.sunLight.shadow;
     const { direction, right, up } = this.sunAxes;
     if (this.sunLight.castShadow) {
-      if (!this.playerOnly && this.currentSettings.preset !== 'high') {
-        const lookAhead = [0, 6, 12, 18, 22][this.currentSettings.shadowQuality];
+      if (!this.playerOnly) {
+        const isHigh = this.currentSettings.preset === 'high';
+        const isMedium = this.currentSettings.preset === 'medium';
+        const lookAhead = isHigh ? 30 : isMedium ? 24 : [0, 10, 16, 22, 28][this.currentSettings.shadowQuality];
         this.camera.getWorldDirection(shadowLook);
         shadowLook.y = 0;
+        if (shadowLook.lengthSq() > 1e-4) shadowLook.normalize();
         target.addScaledVector(shadowLook, lookAhead);
       }
       const texel = (shadow.camera.right - shadow.camera.left) / shadow.mapSize.width;
@@ -782,46 +1004,58 @@ export class SimRenderer {
   }
 
   private syncHighBuffers(w: number, h: number): void {
-    const dpr = highPixelRatio();
-    this.effectiveResScale = dpr;
-    this.renderer.setPixelRatio(dpr);
-    this.renderer.setSize(w, h);
-    if (!this.showroomActive && !this.workshopActive && !this.photoPreview) {
-      this.highComposer ??= new HighComposer(this.renderer, this.scene, this.camera, w, h, dpr);
-    }
+    const dpr = this.effectiveResScale;
+    // Resize canvas and HDR targets together. Allocate the large desktop chain
+    // only if a race frame actually needs it, never alongside the compact path.
+    this.renderer.setDrawingBufferSize(w, h, dpr);
     this.highComposer?.setSize(w, h, dpr);
   }
 
   public applyGraphicsSettings(settings: GraphicsSettings, resizeBuffer = true): void {
+    const previous = this.currentSettings;
     this.currentSettings = { ...settings };
-    if (resizeBuffer && (settings.preset === 'medium' || settings.preset === 'low')) {
+    if (!settings.showPerfOverlay) {
+      this.gpuTimer?.dispose();
+      this.gpuTimer = undefined;
+      this.cachedPerf.gpuTimeMs = undefined;
+    }
+    if (resizeBuffer && samplingPreset(settings) !== 'high') {
       this.trackRenderPass?.release();
       this.disposeHighComposer();
-    } else if (resizeBuffer && settings.preset === 'high') {
+    } else if (resizeBuffer) {
       this.trackRenderPass?.release();
     }
-    this.effectiveResScale = settings.preset === 'high'
-      ? highPixelRatio()
-      : clamp(settings.resolutionScale, resolutionFloor(settings.preset), 1);
+    // Changing scenery, shadows or telemetry must not reset an adaptive
+    // drawing buffer to maximum resolution on an already overloaded phone.
+    const keepScale = resizeBuffer && settings.dynamicResolution &&
+      previous.dynamicResolution && previous.resolutionScale === settings.resolutionScale &&
+      samplingPreset(previous) === samplingPreset(settings);
+    if (!keepScale) {
+      this.effectiveResScale = samplingPreset(settings) === 'high'
+        ? highPixelRatio() * settings.resolutionScale
+        : clamp(settings.resolutionScale, samplingFloor(settings), 1);
+    }
     this.resolutionControl.reset();
 
     this.camera.fov = this.showroomActive ? SHOWROOM_FOV : settings.fov;
 
-    // Shadows
-    const shadowSizes = [0, 512, 1024, 2048, 2048] as const;
-    this.playerOnly = !this.showroomActive && settings.preset === 'medium';
+    // Shadows — keep real trackside building, grandstand, gantry, and catch-fence shadows on both Medium & High.
+    const shadowSizes = [0, 512, 1024, 1024, 2048] as const;
+    this.playerOnly = false;
     const isHighShadow = !this.showroomActive && settings.preset === 'high';
-    if (this.playerDepth) this.playerDepth.group.visible = this.playerOnly;
+    const isMediumShadow = !this.showroomActive && settings.preset === 'medium';
+    if (this.playerDepth) this.playerDepth.group.visible = false;
     this.scene.traverse(this.restrictCaster);
-    // PCFSoft uses a fixed texel kernel in Three. The frustum sets its world footprint.
-    this.sunLight.shadow.radius = this.playerOnly ? 2.5 : isHighShadow ? 1.35 : 0.95;
-    this.sunLight.shadow.bias = this.playerOnly || isHighShadow ? -0.0004 : -0.00045;
-    this.sunLight.shadow.normalBias = this.playerOnly ? 0.025 : isHighShadow ? 0.03 : 0.02;
-    const sSize = this.playerOnly ? this.resolutionControl.playerShadowSize : ['low', 'medium'].includes(settings.preset) ? 0
+    // PCFSoft uses a fixed texel kernel in Three. Tune bias/normalBias for wide 96–124 m frustums with tall buildings.
+    this.sunLight.shadow.radius = isHighShadow ? 1.6 : isMediumShadow ? 1.4 : 1.1;
+    this.sunLight.shadow.bias = -0.00035;
+    this.sunLight.shadow.normalBias = isHighShadow || isMediumShadow ? 0.045 : 0.03;
+    const sSize = settings.preset === 'low' ? 0
+      : isMediumShadow ? Math.min(1024, this.renderer.capabilities.maxTextureSize)
       : Math.min(shadowSizes[settings.shadowQuality], this.renderer.capabilities.maxTextureSize);
     this.renderer.shadowMap.enabled = sSize > 0;
     this.sunLight.castShadow = sSize > 0 && !this.workshopActive;
-    const filter = this.playerOnly || settings.shadowQuality >= 3 ? THREE.PCFSoftShadowMap
+    const filter = isMediumShadow || settings.shadowQuality >= 3 ? THREE.PCFSoftShadowMap
       : settings.shadowQuality === 2 ? THREE.PCFShadowMap : THREE.BasicShadowMap;
     if (this.renderer.shadowMap.type !== filter) {
       this.renderer.shadowMap.type = filter;
@@ -838,8 +1072,8 @@ export class SimRenderer {
     const textures = getProceduralTextures();
     // Preset-specific anisotropy unless explicitly overridden in graphics settings.
     const gpuMax = this.renderer.capabilities.getMaxAnisotropy();
-    const isLow = settings.preset === 'low';
-    const isMid = settings.preset === 'medium';
+    const isLow = samplingPreset(settings) === 'low';
+    const isMid = samplingPreset(settings) === 'medium';
     const requestedAniso = settings.anisotropy ?? 0;
     const anisotropy = requestedAniso > 0 ? Math.min(requestedAniso, gpuMax) : isLow ? Math.min(4, gpuMax) : gpuMax;
     const terrainAnisotropy = requestedAniso > 0 ? Math.min(requestedAniso, gpuMax) : isLow ? Math.min(2, gpuMax) : Math.min(4, gpuMax);
@@ -960,12 +1194,15 @@ export class SimRenderer {
       this.photoPreviewDirty = true;
       return;
     }
-    if (this.currentSettings.preset === 'high') {
+    if (samplingPreset(this.currentSettings) === 'high') {
+      const ratio = highPixelRatio();
+      this.effectiveResScale = clamp(this.effectiveResScale, ratio * samplingFloor(this.currentSettings),
+        ratio * this.currentSettings.resolutionScale);
       this.syncHighBuffers(w, h);
       return;
     }
     const ceiling = phone ? Math.sqrt(PHONE_PIXEL_BUDGET / (w * h)) : 1;
-    this.effectiveResScale = clamp(Math.min(this.effectiveResScale, ceiling), resolutionFloor(this.currentSettings.preset), 1);
+    this.effectiveResScale = clamp(Math.min(this.effectiveResScale, ceiling), samplingFloor(this.currentSettings), 1);
     this.renderer.setDrawingBufferSize(w, h, this.effectiveResScale);
   }
 
@@ -1098,7 +1335,8 @@ export class SimRenderer {
     }
     const sunGlare = this.updateSunGlare();
     const photo = this.photoEffects;
-    const preset = this.currentSettings.preset;
+    const preset = samplingPreset(this.currentSettings);
+    this.cachedPerf.renderPath = 'Native';
     const motionBlur = this.showroomActive || photo || this.reducedMotion.matches ? 0 :
       0.078 * (this.currentSettings.motionBlur ?? 0) * smoothstep(12, 92, speedMs);
     if (!photo && !this.workshopActive && (preset === 'medium' || preset === 'low') &&
@@ -1108,23 +1346,39 @@ export class SimRenderer {
       return;
     }
     if (!photo && !this.workshopActive && !this.showroomActive && preset === 'high') {
-      this.trackRenderPass?.release();
-      const w = Math.max(1, window.innerWidth);
-      const h = Math.max(1, window.innerHeight);
-      const dpr = highPixelRatio();
-      if (!this.highComposer) {
-        this.renderer.setPixelRatio(dpr);
-        this.renderer.setSize(w, h);
-        this.highComposer = new HighComposer(this.renderer, this.scene, this.camera, w, h, dpr);
-        this.highComposer.setSize(w, h, dpr);
+      const settings = this.currentSettings;
+      const bloom = bloomStrength(settings);
+      const cinematic = settings.cinematicLighting ?? true;
+      if (useCompactPost(settings, isPhoneViewport())) {
+        this.trackRenderPass ??= new TrackRenderPass(this.renderer);
+        const pass = this.trackRenderPass;
+        if (pass.supportsFourSamples) {
+          if (this.highComposer) this.disposeHighComposer();
+          this.post.cinematic = cinematic;
+          this.post.blur = motionBlur;
+          if (pass.render(this.scene, this.camera, true, bloom, cinematic, undefined, true, undefined, this.post, true)) {
+            this.frameMultisampled = pass.multisampled;
+            this.cachedPerf.renderPath = 'Compact HDR';
+            return;
+          }
+        }
+        if (!pass.supportsHdr) {
+          this.renderer.render(this.scene, this.camera);
+          this.frameMultisampled = this.canvasMSAA;
+          return;
+        }
       }
-      this.highComposer.render(bloomStrength(this.currentSettings), motionBlur, sunGlare);
+      this.trackRenderPass?.release();
+      this.highComposer ??= new HighComposer(this.renderer, this.scene, this.camera,
+        window.innerWidth, window.innerHeight, this.effectiveResScale);
+      this.highComposer.render(bloom, motionBlur, sunGlare, cinematic);
       this.frameMultisampled = this.highComposer.samples > 0;
+      this.cachedPerf.renderPath = 'Full HDR';
       return;
     }
     const bloom = this.showroomActive ? 0 : photo ? photo.settings.bloom / 100 : bloomStrength(this.currentSettings);
     const studioStill = this.workshopActive && !this.workshopMoving;
-    const nativeAA = !photo && allowMultisampling && (studioStill || (!this.showroomActive && this.currentSettings.antialiasing));
+    const nativeAA = !photo && allowMultisampling && (studioStill || !this.showroomActive);
     const cinematic = !this.showroomActive && !photo && Boolean(this.currentSettings.cinematicLighting);
     let multisampled = false;
     const post = this.post;
@@ -1135,7 +1389,7 @@ export class SimRenderer {
     if (nativeAA || wantsPost || photo || bloom > 0) {
       this.trackRenderPass ??= new TrackRenderPass(this.renderer);
       composited = this.trackRenderPass.render(
-        this.scene, this.camera, nativeAA, bloom, cinematic || Boolean(photo), photo, this.workshopActive || preset === 'high', undefined, post, wantsPost,
+        this.scene, this.camera, nativeAA, bloom, cinematic || Boolean(photo), photo, nativeAA, undefined, post, wantsPost,
       );
       multisampled = composited && this.trackRenderPass.multisampled;
     }
@@ -1146,6 +1400,7 @@ export class SimRenderer {
       this.renderer.render(this.scene, this.camera);
     }
 
+    if (composited) this.cachedPerf.renderPath = 'Compact HDR';
     this.frameMultisampled = composited ? multisampled : this.canvasMSAA;
   }
 
@@ -1201,12 +1456,25 @@ export class SimRenderer {
     this.frameCount = Math.min(this.frameCount + 1, this.frameTimes.length);
 
     const phone = isPhoneViewport();
-    if (this.currentSettings.preset !== 'high' && usesDynamicResolution(this.currentSettings, phone)) {
+    if (!this.videoSize && usesDynamicResolution(this.currentSettings, phone)) {
       this.updateResolution(frameMs, phone);
     }
-    this.drawFrame(speedMs);
-
     const perf = this.cachedPerf;
+    if (this.currentSettings.showPerfOverlay && !this.gpuTimer) {
+      const gl = this.renderer.getContext();
+      if ('beginQuery' in gl) this.gpuTimer = new GpuTimer(gl);
+    }
+    if (this.gpuTimer) {
+      const index = this.gpuFrame++;
+      this.gpuTimer.begin(index);
+      try {
+        this.drawFrame(speedMs);
+      } finally {
+        this.gpuTimer.end(index);
+      }
+      perf.gpuTimeMs = this.gpuTimer.lastMs;
+    } else this.drawFrame(speedMs);
+
     perf.physicsTimeMs = Math.round(physicsTimeMs * 100) / 100;
     if (now - this.lastPerfUpdate >= 250) {
       this.lastPerfUpdate = now;
@@ -1225,6 +1493,8 @@ export class SimRenderer {
       perf.drawCalls = this.renderer.info.render.calls;
       perf.triangles = this.renderer.info.render.triangles;
       perf.memoryMb = memory ? Math.round(memory.usedJSHeapSize / 1048576) : null;
+      perf.renderWidth = this.renderer.domElement.width;
+      perf.renderHeight = this.renderer.domElement.height;
       perf.resolutionScale = Math.round(this.renderer.getPixelRatio() * 100) / 100;
     }
 
@@ -1233,17 +1503,25 @@ export class SimRenderer {
 
   private updateResolution(frameMs: number, phone: boolean): void {
     const { fpsLimit, resolutionScale } = this.currentSettings;
-    const ceiling = phone ? Math.sqrt(PHONE_PIXEL_BUDGET / (window.innerWidth * window.innerHeight)) : 1;
-    const min = resolutionFloor(this.currentSettings.preset);
-    const max = clamp(Math.min(resolutionScale, ceiling), min, 1);
+    const high = samplingPreset(this.currentSettings) === 'high';
+    const w = Math.max(1, window.innerWidth);
+    const h = Math.max(1, window.innerHeight);
+    const ceiling = phone ? Math.sqrt(PHONE_PIXEL_BUDGET / (w * h)) : 1;
+    // High's scale slider is relative to its supersampled pixel ratio.
+    // Feed the controller actual drawing pixels per CSS pixel on every path.
+    const ratio = high ? highPixelRatio() : 1;
+    const min = samplingFloor(this.currentSettings) * ratio;
+    const max = high ? resolutionScale * ratio : clamp(Math.min(resolutionScale, ceiling), min, 1);
     const next = this.resolutionControl.sample(frameMs, this.effectiveResScale, max, min, fpsLimit, phone, this.playerOnly);
     if (next !== this.effectiveResScale) {
       this.effectiveResScale = next;
-      this.renderer.setPixelRatio(next);
+      if (high) this.syncHighBuffers(w, h);
+      else this.renderer.setPixelRatio(next);
     }
   }
 
   public dispose(): void {
+    this.gpuTimer?.dispose();
     this.renderer.domElement.removeEventListener('webglcontextrestored', this.onContextRestored);
     this.trackRenderPass?.dispose();
     this.disposeHighComposer();

@@ -118,7 +118,7 @@ export function disposeBroadcastLut(): void {
 }
 
 /**
- * Shared zero-bandwidth analytic OLED display grade + subtle anamorphic sun glare
+ * Shared OLED display grade, solar glare and screen-space canopy scattering
  * used identically by TrackRenderPass and HighComposer's OutputPass.
  */
 export const OLED_GRADE_GLSL = /* glsl */ `
@@ -140,7 +140,42 @@ export const OLED_GRADE_GLSL = /* glsl */ `
       vec2 delta = uv - sunGlare.xy;
       float streak = exp(-abs(delta.y) * 58.0) * exp(-abs(delta.x) * 3.8);
       float halo = exp(-dot(delta * vec2(1.0, 1.6), delta * vec2(1.0, 1.6)) * 12.0);
-      color += vec3(1.0, 0.84, 0.62) * (streak * 0.14 + halo * 0.11) * sunGlare.z;
+      // Integrate the visible sky through foliage towards the projected sun.
+      // HDR alpha tags distinguish clear sky (3), trees (2) and solids (1).
+      // Restrict sampling to the halo. A fixed subpixel offset breaks up bands.
+      float shafts = 0.0;
+      float visibility = 1.0;
+      float radius = length(delta*vec2(lensAspect,1.0));
+      if (radius < 0.68) {
+        float jitter = fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
+        float gaps = 0.0, canopy = 0.0, weight = 0.0, direct = 0.0;
+        vec2 tangent = vec2(-delta.y/lensAspect,delta.x*lensAspect);
+        for (int i=0; i<16; i++) {
+          float t = (float(i)+jitter)*0.0625;
+          vec2 probe = sunGlare.xy + delta*t*t;
+          if (any(lessThan(probe,vec2(0.0))) || any(greaterThan(probe,vec2(1.0)))) continue;
+          float mask = texture2D(tDiffuse,probe).a;
+          float sky = smoothstep(2.05,2.95,mask);
+          float w = 1.0-0.8*t;
+          gaps += sky*w;
+          weight += w;
+          canopy += (1.0-abs(clamp(mask,1.0,3.0)-2.0))*w;
+          // Look just beside the ray for shadowing branches. Bright gaps
+          // between adjacent occluders should scatter more than solid leaves.
+          if (i>=4 && mod(float(i),2.0)<0.5) {
+            vec2 offset = tangent*t*(mod(float(i),4.0)<1.0 ? .12 : -.12);
+            float flank = texture2D(tDiffuse,probe+offset).a;
+            canopy += 1.0-abs(clamp(flank,1.0,3.0)-2.0);
+          }
+          if (i<4) direct += sky*0.25;
+        }
+        float openSky = gaps/max(weight,1.0);
+        float scatter = smoothstep(0.1,1.7,canopy)*openSky*openSky;
+        float falloff = 1.0-smoothstep(0.06,0.68,radius);
+        shafts = scatter*falloff*(0.16+0.08*direct);
+        visibility = mix(1.0,0.78*direct+0.22*openSky,falloff);
+      }
+      color += vec3(1.0, 0.84, 0.62) * ((streak * 0.14 + halo * 0.11)*visibility + shafts) * sunGlare.z;
     }
     vec2 lens = (uv - vec2(0.5, 0.49)) * vec2(1.0, 0.94);
     color *= 1.0 - 0.10 * smoothstep(0.073, 0.436, dot(lens, lens));

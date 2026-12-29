@@ -52,6 +52,11 @@ export function createHighPassChain(
 
   const renderPass = new RenderPass(scene, camera);
   const bloomPass = new UnrealBloomPass(new THREE.Vector2(bufW, bufH), 0.20, HIGH_BLOOM_RADIUS, HIGH_BLOOM_THRESHOLD);
+  // Preserve the sky/foliage mask in alpha while adding bloom to RGB.
+  Object.assign(bloomPass.blendMaterial, {
+    blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneFactor,
+    blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
+  });
   const smaaPass = new SMAAPass(bufW, bufH);
   // SMAAPass runs in linear-sRGB before OutputPass; skip the sRGB pow(2.2) round-trip and avoid pow(<=0) NaNs in HDR.
   smaaPass.materialBlend.fragmentShader = smaaPass.materialBlend.fragmentShader.replace(
@@ -67,12 +72,16 @@ export function createHighPassChain(
   outputPass.material.depthTest = outputPass.material.depthWrite = false;
   Object.assign(outputPass.uniforms, {
     postBlur: { value: 0 },
+    cinematic: { value: true },
     uSunGlare: { value: new THREE.Vector3() },
+    lensAspect: { value: w/h },
   });
   outputPass.material.fragmentShader = outputPass.material.fragmentShader
     .replace('void main() {', /* glsl */ `
       uniform float postBlur;
+      uniform bool cinematic;
       uniform vec3 uSunGlare;
+      uniform float lensAspect;
       ${OLED_GRADE_GLSL}
       vec3 resolveHighBlur(vec2 uv, vec3 center) {
         vec2 fromFocus = uv - vec2(0.5, 0.46);
@@ -91,7 +100,8 @@ export function createHighPassChain(
       gl_FragColor = texture2D( tDiffuse, vUv );
       if (postBlur > 0.0015) gl_FragColor.rgb = resolveHighBlur(vUv, gl_FragColor.rgb);`)
     .replace(/}\s*$/, /* glsl */ `
-      gl_FragColor.rgb = applyDisplayGrade(gl_FragColor.rgb, vUv, uSunGlare);
+      if (cinematic) gl_FragColor.rgb = applyDisplayGrade(gl_FragColor.rgb, vUv, uSunGlare);
+      gl_FragColor.a = 1.0;
     }`);
 
   // Exact pass order: RenderPass -> UnrealBloomPass -> SMAAPass -> OutputPass
@@ -135,15 +145,17 @@ export class HighComposer {
     const w = Math.max(1, width);
     const h = Math.max(1, height);
     this.composer.setPixelRatio(dpr);
+    (this.outputPass.uniforms as { lensAspect: { value: number } }).lensAspect.value = w/h;
     this.composer.setSize(w, h);
   }
 
-  public render(bloomStrength: number, postBlur = 0, sunGlare?: THREE.Vector3): void {
+  public render(bloomStrength: number, postBlur = 0, sunGlare?: THREE.Vector3, cinematic = true): void {
     const strength = Math.max(0, bloomStrength);
     this.bloomPass.enabled = strength > 0;
     this.bloomPass.strength = strength;
     this.bloomPass.threshold = HIGH_BLOOM_THRESHOLD;
     const uniforms = this.outputPass.uniforms as { postBlur: { value: number }; uSunGlare: { value: THREE.Vector3 } };
+    this.outputPass.material.uniforms.cinematic.value = cinematic;
     uniforms.postBlur.value = postBlur;
     if (sunGlare) uniforms.uSunGlare.value.copy(sunGlare);
     else uniforms.uSunGlare.value.set(0, 0, 0);

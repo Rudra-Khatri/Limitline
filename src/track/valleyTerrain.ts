@@ -214,6 +214,27 @@ export function buildValleyTerrain(
     }
   }
 
+  // A pit can sit well below the nearest main-road sample. Lower every
+  // corner of cells under the full paved cross-section, including garages.
+  if (track.pitLength > 0) {
+    const steps = Math.ceil(track.pitLength / 1.5);
+    for (let i = 0; i <= steps; i++) {
+      const s = i * track.pitLength / steps;
+      const inner = -track.getPitLaneHalfWidth(s);
+      const outer = track.getPitApronWidth(s) + track.getPitGarageDepth(s);
+      const count = Math.ceil((outer-inner)/2);
+      for (let j = 0; j <= count; j++) {
+        const {x,z} = track.getPitStation(s, track.pitSide * lerp(inner,outer,j/count))!.position;
+        const floor = track.queryGround(x,z,undefined,0).groundY - 0.8;
+        const cell = findCell(gridX,x) + stride * findCell(gridZ,z);
+        for (const index of [cell,cell+1,cell+stride,cell+stride+1]) {
+          const y = index*3+1;
+          positions[y] = Math.min(positions[y],floor);
+        }
+      }
+    }
+  }
+
   const drySoil = new THREE.Color(0x857b6b);
   const scree = new THREE.Color(0xa09583);
   const limestone = new THREE.Color(0x9d9a86);

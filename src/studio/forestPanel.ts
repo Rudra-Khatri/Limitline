@@ -10,7 +10,7 @@ export function forestInspector(forest: StudioForest | undefined, venue: boolean
       min="${min}" max="${max}" step="1" value="${forest[key]}"></label>`;
   return `${heading}<div class="studio-group-title">Canopy</div>
     <label class="studio-field"><span>Tree mix</span><select data-forest-field="style">
-      ${[['mixed', 'Mixed woodland'], ['conifer', 'Pine forest'], ['deciduous', 'Broadleaf woodland'], ['autumn', 'Autumn woodland']]
+      ${[['mixed', 'Mixed woodland'], ['conifer', 'Pine forest'], ['deciduous', 'Broadleaf woodland'], ['autumn', 'Autumn woodland'], ['alpine','Alpine forest'], ['eucalyptus','Australian parkland'], ['tropical','Tropical woodland']]
         .map(([value, label]) => `<option value="${value}" ${value === forest.style ? 'selected' : ''}>${label}</option>`).join('')}
     </select></label>
     <div class="studio-fields">${number('density', 'Density (%)', 5, 100)}

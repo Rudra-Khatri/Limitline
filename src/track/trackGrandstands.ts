@@ -3,31 +3,6 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { TrackSpline } from './trackSpline';
 import type { ValleyTerrain } from './valleyTerrain';
 
-function makeFasciaTexture(name: string, accent: string): THREE.CanvasTexture {
-  const w = 512;
-  const h = 64;
-  const c = document.createElement('canvas');
-  c.width = w;
-  c.height = h;
-  const ctx = c.getContext('2d')!;
-  ctx.fillStyle = '#151922';
-  ctx.fillRect(0, 0, w, h);
-  ctx.fillStyle = accent;
-  ctx.fillRect(0, 0, w, 10);
-  ctx.fillRect(0, h - 8, w, 8);
-
-  ctx.fillStyle = '#f3f5f8';
-  ctx.font = '800 28px "Inter Tight", Arial, sans-serif';
-  ctx.textBaseline = 'middle';
-  ctx.textAlign = 'center';
-  ctx.fillText(`LIMITLINE  ·  ${name}`, w * 0.5, h * 0.52);
-
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
-  return tex;
-}
-
 function normalizeAndMerge(geoms: THREE.BufferGeometry[]): THREE.BufferGeometry {
   const clean = geoms.map((g) => {
     const ni = g.index ? g.toNonIndexed() : g.clone();
@@ -79,45 +54,42 @@ export function buildTrackGrandstands(track: TrackSpline, terrain: ValleyTerrain
   const seatRowsGold: THREE.BufferGeometry[] = [];
   const roofCanopyParts: THREE.BufferGeometry[] = [];
   const glassParts: THREE.BufferGeometry[] = [];
-  const fasciaParts: THREE.BufferGeometry[] = [];
 
   // Deep concrete plinth & rear undercroft wall (anchors cleanly into slopes)
-  addBox(concreteParts, bayWidth, 4.2, 13.5, 0, -1.5, 6.2);
-  addBox(concreteParts, bayWidth, 8.6, 1.0, 0, 4.3, 12.6);
+  addBox(concreteParts, bayWidth, 5.2, 19.6, 0, -2.0, 9.4);
+  addBox(concreteParts, bayWidth, 12.6, 1.2, 0, 6.3, 18.8);
 
-  // 8 stepped seating tiers ascending backward (+Z)
-  const tiers = 8;
+  // 12 stepped seating tiers ascending backward (+Z) for life-sized Grand Prix scale
+  const tiers = 12;
   for (let t = 0; t < tiers; t++) {
-    const stepZ = 0.8 + t * 1.48;
-    const stepY = 1.0 + t * 0.92;
-    addBox(concreteParts, bayWidth, stepY, 1.52, 0, stepY * 0.5, stepZ);
+    const stepZ = 0.8 + t * 1.54;
+    const stepY = 1.0 + t * 0.96;
+    addBox(concreteParts, bayWidth, stepY, 1.58, 0, stepY * 0.5, stepZ);
 
     // Individual spectator seat banks (alternating vibrant crimson & titanium/gold rows)
     const seatBucket = t % 3 === 1 ? seatRowsGold : seatRowsCrimson;
-    addBox(seatBucket, bayWidth - 1.5, 0.44, 0.56, 0, stepY + 0.24, stepZ - 0.16);
+    addBox(seatBucket, bayWidth - 1.5, 0.48, 0.58, 0, stepY + 0.25, stepZ - 0.16);
   }
 
   // Yellow/concrete center & edge staircase aisles
-  addBox(concreteParts, 1.1, 0.2, 12.2, -bayWidth * 0.46, 4.6, 6.0, 0.55, 0, 0);
-  addBox(concreteParts, 1.1, 0.2, 12.2, bayWidth * 0.46, 4.6, 6.0, 0.55, 0, 0);
+  addBox(concreteParts, 1.15, 0.22, 18.2, -bayWidth * 0.46, 6.6, 9.2, 0.55, 0, 0);
+  addBox(concreteParts, 1.15, 0.22, 18.2, bayWidth * 0.46, 6.6, 9.2, 0.55, 0, 0);
 
   // Front safety balustrade glass & steel kick-rail
-  addBox(steelParts, bayWidth, 0.32, 0.25, 0, 1.05, 0.08);
-  addBox(glassParts, bayWidth - 0.2, 0.95, 0.06, 0, 1.65, 0.08);
+  addBox(steelParts, bayWidth, 0.34, 0.26, 0, 1.05, 0.08);
+  addBox(glassParts, bayWidth - 0.2, 1.05, 0.06, 0, 1.7, 0.08);
 
-  // Rear structural steel H-pillars + sweeping cantilevered roof trusses
+  // Rear structural steel H-pillars + sweeping cantilevered roof trusses (~17 m tall)
   for (const px of [-bayWidth * 0.48, 0, bayWidth * 0.48]) {
-    addBox(steelParts, 0.45, 11.4, 0.55, px, 5.7, 12.5);
+    addBox(steelParts, 0.56, 16.4, 0.68, px, 8.2, 18.6);
     // Angled backstay tension strut
-    addBox(steelParts, 0.24, 5.2, 0.24, px, 9.5, 9.8, 1.12, 0, 0);
+    addBox(steelParts, 0.30, 7.6, 0.30, px, 13.6, 14.2, 1.12, 0, 0);
     // Cantilevered forward roof truss arm sweeping over top tiers
-    addBox(steelParts, 0.32, 0.48, 14.5, px, 11.1, 5.7, -0.14, 0, 0);
+    addBox(steelParts, 0.40, 0.62, 21.4, px, 16.0, 8.2, -0.14, 0, 0);
   }
 
   // Swept bright silver-white aerodynamic canopy roof deck
-  addBox(roofCanopyParts, bayWidth + 0.15, 0.28, 14.8, 0, 11.45, 5.6, -0.14, 0, 0);
-  // Crimson & Limitline sponsor fascia header along front lip of grandstand roof
-  addBox(fasciaParts, bayWidth + 0.05, 1.15, 0.18, 0, 12.25, -1.45);
+  addBox(roofCanopyParts, bayWidth + 0.18, 0.36, 21.8, 0, 16.45, 8.1, -0.14, 0, 0);
 
   const concreteMat = new THREE.MeshStandardMaterial({ color: 0xbac3cf, roughness: 0.90, metalness: 0.0 });
   const steelMat = new THREE.MeshStandardMaterial({ color: 0x2f3644, roughness: 0.45, metalness: 0.65 });
@@ -132,12 +104,6 @@ export function buildTrackGrandstands(track: TrackSpline, terrain: ValleyTerrain
     transparent: true,
     opacity: 0.62,
   });
-  const fasciaMat = new THREE.MeshStandardMaterial({
-    map: makeFasciaTexture(club?.name ?? 'VALDORO GP', club?.accent ?? '#e10600'),
-    roughness: 0.45,
-    metalness: 0.15,
-  });
-
   // Curated straight AND sweeping corner grandstand zones wrapping cleanly outside track
   const findPeakCurvatureS = (startS: number, endS: number): number => {
     let bestS = (startS + endS) * 0.5;
@@ -225,7 +191,6 @@ export function buildTrackGrandstands(track: TrackSpline, terrain: ValleyTerrain
   addBayLayer(seatRowsGold, seatGoldMat, false, 'Grandstand seats B');
   addBayLayer(roofCanopyParts, roofMat, true, 'Grandstand roof canopies');
   addBayLayer(glassParts, glassMat, false, 'Grandstand balustrades');
-  addBayLayer(fasciaParts, fasciaMat, false, 'Grandstand banners');
 
   return group;
 }

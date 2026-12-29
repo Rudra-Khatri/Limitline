@@ -5,8 +5,10 @@ import type { VehiclePhysicalSpec } from '../physics/vehicleConfig';
 
 export function tyreSlip(wheel: WheelTelemetry): number {
   if (wheel.isLocked) return 1;
-  return Math.max(smoothstep(0.19, 0.60, Math.abs(wheel.slipRatio)),
-    smoothstep(0.14, 0.34, Math.abs(wheel.slipAngleRad)));
+  // Calibrated to GT3 slick peak-slip windows (~3.2–7.2° slip angle, ~6–16% slip ratio)
+  // so drifts, power oversteer, trail braking, and lockups all lay progressive rubber.
+  return Math.max(smoothstep(0.06, 0.16, Math.abs(wheel.slipRatio)),
+    smoothstep(0.055, 0.125, Math.abs(wheel.slipAngleRad)));
 }
 
 export function wheelOffsets(spec: VehiclePhysicalSpec): THREE.Vector3[] {

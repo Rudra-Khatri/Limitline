@@ -226,17 +226,17 @@ export function buildFacility(item: FacilityPlacement, profile: CircuitLandscape
 
   if (kind === 'screen') {
     for (const side of [-1, 1]) {
-      put(side * w * 0.35, base + 3.45, -0.48, 0.30, 6.9, 0.30, ALLOY);
-      put(side * w * 0.19, base + 2.46, -0.48, 0.16, 5.5, 0.16, FRAME, 0, 0, side * 0.52);
+      put(side * w * 0.35, base + 4.4, -0.48, 0.34, 8.8, 0.34, ALLOY);
+      put(side * w * 0.19, base + 3.05, -0.48, 0.18, 6.8, 0.18, FRAME, 0, 0, side * 0.52);
     }
-    put(0, base + 5.37, 0, w - 0.55, 4.39, 0.58, FRAME);
-    put(0, base + 5.37, 0.32, w - 0.9, 4.04, 0.085, 0x2d3f4a);
-    put(0, base + 6.71, 0.38, w - 1, 0.84, 0.075, trim);
-    label('RACE CONTROL', 0, base + 6.71, 0.43, w * 0.54);
+    put(0, base + 6.8, 0, w - 0.45, 5.1, 0.64, FRAME);
+    put(0, base + 6.8, 0.34, w - 0.8, 4.7, 0.085, 0x2d3f4a);
+    put(0, base + 8.35, 0.40, w - 0.9, 0.92, 0.075, trim);
+    label('RACE CONTROL', 0, base + 8.35, 0.45, w * 0.54);
     for (let i = 0; i < 4; i++) {
-      const y = base + 5.91 - i * 0.61;
-      put(-w * 0.27, y, 0.4, w * 0.16, 0.11, 0.017, [0xe17449, 0x90c3be, 0xc7c58d, 0x9caaa8][i]);
-      put(w * 0.07, y, 0.4, w * 0.28, 0.09, 0.017, 0x829396);
+      const y = base + 7.35 - i * 0.70;
+      put(-w * 0.27, y, 0.42, w * 0.16, 0.12, 0.017, [0xe17449, 0x90c3be, 0xc7c58d, 0x9caaa8][i]);
+      put(w * 0.07, y, 0.42, w * 0.28, 0.10, 0.017, 0x829396);
     }
     return;
   }
@@ -270,7 +270,7 @@ export function buildFacility(item: FacilityPlacement, profile: CircuitLandscape
   const buildingDepth = d * (service ? 0.43 : 0.64);
   const front = -d / 2 + 0.8 + buildingDepth;
   const midpoint = front - buildingDepth / 2;
-  const eave = service ? 4.85 : 7.44;
+  const eave = service ? 5.65 : 9.6;
   put(0, base + eave / 2, midpoint, buildingWidth, eave, buildingDepth, wall);
   put(0, base + eave + 0.12, midpoint + 0.28, buildingWidth + 0.45, 0.26, buildingDepth + 0.83, canopy);
   put(0, base + eave - 0.02, front + 0.59, buildingWidth + 0.51, 0.36, 0.25, trim);

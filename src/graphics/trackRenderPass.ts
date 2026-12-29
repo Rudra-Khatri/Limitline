@@ -303,6 +303,9 @@ export class TrackRenderPass {
     }
   }
 
+  public get supportsFourSamples(): boolean { return this.hdrSupported && this.highSamples === 4; }
+  public get supportsHdr(): boolean { return this.hdrSupported; }
+
   public get multisampled(): boolean { return (this.target?.samples ?? 0) > 0; }
 
   public release(): void {

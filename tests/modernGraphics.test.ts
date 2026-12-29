@@ -287,14 +287,15 @@ describe('Color space, distance shimmer fade, and ACES pipeline', () => {
       const dryShader = mockShader(THREE.ShaderLib.standard);
       asphalt.dry.onBeforeCompile(dryShader, {} as THREE.WebGLRenderer);
       expect(dryShader.vertexShader).toContain('vRoadCamDist = length(mvPosition.xyz);');
-      expect(dryShader.fragmentShader).toContain('roadNearDetail = 1.0 - smoothstep(24.0, 34.0, vRoadCamDist)');
+      expect(dryShader.fragmentShader).toContain('roadNearDetail = 1.0 - smoothstep(45.0, 95.0, vRoadCamDist)');
 
       const wet = asphalt.setWetness(0.5);
       const wetShader = mockShader(THREE.ShaderLib.standard);
       wet.material.onBeforeCompile(wetShader, {} as THREE.WebGLRenderer);
       expect(wetShader.fragmentShader).toContain('float flatMask = (1.0 - 0.94 * puddleMask) * roadNearDetail;');
       expect(wetShader.fragmentShader).not.toContain('microUv');
-      expect(wetShader.fragmentShader).toContain('mix(0.82, 0.42, groove)');
+      expect(wetShader.fragmentShader).toContain('mix(0.90, 0.52, groove)');
+      expect(wetShader.fragmentShader).toContain('tarSeal');
       expect(wetShader.fragmentShader).toContain('roadF5');
       expect(wetShader.fragmentShader).toContain('dFdx(normal)');
       asphalt.dispose();

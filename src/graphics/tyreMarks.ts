@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { clamp, lerp, smoothstep } from '../core/math';
 import type { VehicleTelemetry } from '../core/types';
-import { tyreSlip, useVertexCoverage, wheelOffsets } from './tyreEffects';
+import { tyreSlip, wheelOffsets } from './tyreEffects';
 import type { VehiclePhysicalSpec } from '../physics/vehicleConfig';
 import type { TrackSpline } from '../track/trackSpline';
 
@@ -52,11 +52,45 @@ export class TyreMarks {
     }
     geometry.setIndex(new THREE.BufferAttribute(indices, 1));
     geometry.setDrawRange(0, 0);
-    const material = new THREE.MeshBasicMaterial({
-      color: 0xffffff, vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true,
-      polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
+    // Dedicated ShaderMaterial guarantees zero onBeforeCompile / program-cache collisions
+    // with ParticleSystem and pulls marks cleanly ahead of asphalt at all camera angles.
+    const material = new THREE.ShaderMaterial({
+      uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog]),
+      vertexShader: /* glsl */ `
+        attribute float coverage;
+        attribute vec3 color;
+        varying float vCoverage;
+        varying vec3 vMarkColor;
+        #include <fog_pars_vertex>
+        void main() {
+          vCoverage = coverage;
+          vMarkColor = color;
+          vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+          gl_Position = projectionMatrix * mvPosition;
+          #include <fog_vertex>
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        varying float vCoverage;
+        varying vec3 vMarkColor;
+        #include <fog_pars_fragment>
+        void main() {
+          if (vCoverage < 0.005) discard;
+          gl_FragColor = vec4(vMarkColor, vCoverage);
+          #include <fog_fragment>
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }
+      `,
+      transparent: true,
+      depthWrite: false,
+      depthTest: true,
+      fog: true,
+      side: THREE.DoubleSide,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
     });
-    useVertexCoverage(material);
     this.mesh = new THREE.Mesh(geometry, material);
     this.mesh.name = 'Tyre rubber deposits';
     this.mesh.frustumCulled = false;
@@ -108,10 +142,10 @@ export class TyreMarks {
       const { x, z } = this.contact;
       const surface = wheel.surface;
       const slip = tyreSlip(wheel);
-      const rubber = slip * 0.62 * (1 - smoothstep(0.10, 0.70, wetness));
+      const rubber = slip * 0.78 * (1 - smoothstep(0.15, 0.75, wetness));
       // Concrete physics aprons can contain visible turf. Only skip unambiguous paved contacts.
       const paved = surface === 'asphalt' || surface === 'rubbered' || surface === 'painted' || surface === 'pitlane';
-      if (car.speedMs < 1.2 || (paved && (rubber < 0.06 || car.speedMs < 1.8))) {
+      if (car.speedMs < 1.2 || (paved && (rubber < 0.04 || car.speedMs < 1.8))) {
         trail.active = false;
         continue;
       }
@@ -158,7 +192,7 @@ export class TyreMarks {
         opacity = rubber;
       }
 
-      if (opacity < 0.06 || car.speedMs < (kind === 0 ? 1.8 : 1.2)) {
+      if (opacity < 0.04 || car.speedMs < (kind === 0 ? 1.8 : 1.2)) {
         trail.active = false;
         continue;
       }

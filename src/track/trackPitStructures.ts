@@ -75,7 +75,7 @@ export function buildPitStructures(track: TrackSpline, registerCollision = true,
     const location = track.getPitLocation(x, z);
     if (style === 'open' || !track.pitLane.boxes || !location || location.s < first || location.s > last) return false;
     const wall = garageFrontage(track, location.s);
-    return location.offset >= wall - 0.1 && location.offset <= wall + (track.pitLane.garageDepth ?? 9.5);
+    return track.pitSide * location.offset >= wall - 0.1 && track.pitSide * location.offset <= wall + (track.pitLane.garageDepth ?? 9.5);
   };
   const result = {
     group, isOccupied,
@@ -125,7 +125,7 @@ export function buildPitStructures(track: TrackSpline, registerCollision = true,
   };
 
   const at = (distance: number, offset: number) => {
-    const { position, yaw } = track.getPitStation(distance, offset)!;
+    const { position, yaw } = track.getPitStation(distance, track.pitSide * offset)!;
     const importedFloor = track.modelSurface?.sample(position.x, position.z, position.y);
     const height = importedFloor?.height ?? track.queryVisualGround(position.x, position.z).groundY;
     return { position: new THREE.Vector3(position.x, height, position.z), yaw };
@@ -135,6 +135,7 @@ export function buildPitStructures(track: TrackSpline, registerCollision = true,
     const frame = new THREE.Group();
     frame.position.copy(position);
     frame.rotation.y = yaw;
+    if (track.pitSide < 0) frame.rotation.y += Math.PI;
     group.add(frame);
     frame.updateMatrixWorld(true);
     return frame;
@@ -153,11 +154,11 @@ export function buildPitStructures(track: TrackSpline, registerCollision = true,
     const frame = mount(distance, offset);
     put(frame, alloy, 0.075, 2, 0.075, 0, 1, 0);
     put(frame, dark, 2.35, 0.75, 0.09, 0, 1.96, 0);
-    panel(frame, createCircuitSign(label, ink, background, 512), 2.30, 0.70, 0, 1.96, 0.048);
+    panel(frame, createCircuitSign(label, ink, background, 512), 2.30, 0.70, 0, 1.96, track.pitSide * 0.048, track.pitSide < 0 ? Math.PI : 0);
   };
-  board(38, 5.6, 'PIT ENTRY ↗', '#1c2329', '#f3f4ef');
+  board(38, track.getPitApronWidth(38)+1.35, track.pitSide < 0 ? '↖ PIT ENTRY' : 'PIT ENTRY ↗', '#1c2329', '#f3f4ef');
   const [start, end] = speedControl;
-  board(start, 5.6, `${Math.round(track.pitLane.speedLimitMs * 3.6)} km/h`, '#fff6e9', '#ab252d');
+  board(start, track.getPitApronWidth(start)+1.35, `${Math.round(track.pitLane.speedLimitMs * 3.6)} km/h`, '#fff6e9', '#ab252d');
   board(end, track.getPitApronWidth(end) + 1.4, 'LIMIT ENDS', '#fff', '#26323a');
   if (track.pitLane.mergeS !== undefined) {
     const yieldAt = track.pitLane.mergeS - 10;
@@ -254,7 +255,8 @@ export function buildPitStructures(track: TrackSpline, registerCollision = true,
     }
     // Recess the upper lounge behind a walkable balcony. Share the garage
     // instance buffers and follow the pitch of each individual pit bay.
-    if (venue && style !== 'club' && index >= clubStart && index < clubStart + clubBays) {
+    const hospitality = style !== 'club' && index >= clubStart && index < clubStart + clubBays;
+    if (hospitality) {
       const deck = venue === 'buddh' ? 8.82 : 7.25;
       put(frame, wall, depth + .9, .32, length + .06, depth / 2 - .45, deck, 0);
       put(frame, dark, depth - 3, 3.1, length, depth / 2 + 1.5, deck + 1.6, 0);
@@ -271,6 +273,29 @@ export function buildPitStructures(track: TrackSpline, registerCollision = true,
       if (index === clubStart + Math.floor(clubBays / 2)) {
         panel(frame, createCircuitSign('PADDOCK CLUB', '#fff9ed', '#243446', 1024),
           8, 1.05, -1.91, deck + 3.37, 0, -Math.PI / 2);
+      }
+    }
+    // Folded aluminium roof with cantilever spars, a recessed light slot,
+    // a screened plant room and angled vertical fins across the glazing.
+    // All bays share the existing instancing buffers, including the lights.
+    if (style !== 'club') {
+      const roof = hospitality ? (venue === 'buddh' ? 12.12 : 10.55) : venue === 'buddh' ? 8.85 : 7.22;
+      const reach = 2.3 + 0.48*Math.cos((index-4.5)*0.63);
+      const pitch = -0.13;
+      const rise = reach * Math.tan(-pitch);
+      put(frame,0x46545c,reach+1.4,0.19,length+0.08,(1.4-reach)*0.5,roof+0.22+rise*0.5,0,false,pitch);
+      put(frame,cladding,0.18,0.42,length+0.09,-reach,roof+0.35+rise,0);
+      put(frame,team.color,0.06,0.11,length,-reach-0.095,roof+0.29+rise,0);
+      lightMatrices.push(transform(frame,0.07,0.052,length-0.12,-reach+0.16,roof+rise+0.12,0));
+      for (let bay=0; bay<7; bay++) {
+        const z = (bay/6-0.5)*(length-0.24);
+        put(frame,alloy,reach+0.85,0.12,0.115,(0.85-reach)*0.5,roof+0.02+rise*0.5,z,false,pitch);
+        put(frame,dark,1.45,0.12,0.115,-0.34,roof-0.34,z,false,-0.55);
+        if (hospitality) put(frame,cladding,0.38,2.84,0.09,2.64,roof-1.62,z,false,0.12);
+      }
+      for (const z of [-length*0.23,length*0.23]) {
+        put(frame,0x525d63,2.1,0.86,2.96,depth-2.6,roof+0.49,z);
+        for (let i=0;i<5;i++) put(frame,alloy,2.2,0.05,3.0,depth-2.6,roof+0.22+i*0.16,z);
       }
     }
     for (const z of [-edge, -edge / 3, edge / 3, edge]) {
@@ -326,11 +351,11 @@ export function buildPitStructures(track: TrackSpline, registerCollision = true,
     put(signal, dark, 0.12, 2.33, 0.12, 0, 1.165, 0);
     put(signal, dark, 0.65, 0.72, 0.15, 0, 2.09, 0);
     put(signal, dark, 0.48, 0.28, 0.24, 0, 2.63, 0);
-    panel(signal, teamSign(index, false), 0.60, 0.67, 0, 2.09, 0.077);
+    panel(signal, teamSign(index, false), 0.60, 0.67, 0, 2.09, track.pitSide * 0.077, track.pitSide < 0 ? Math.PI : 0);
     const lens = new THREE.Mesh(new THREE.SphereGeometry(0.105, 12, 8),
       new THREE.MeshBasicMaterial({ color: RELEASE_COLORS.off }));
     lens.scale.set(1.45, 0.68, 0.45);
-    lens.position.set(0, 2.63, 0.14);
+    lens.position.set(0, 2.63, track.pitSide * 0.14);
     signal.add(lens);
     signals[index] = lens.material;
   });

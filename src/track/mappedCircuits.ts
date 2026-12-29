@@ -1,3 +1,4 @@
+import { smoothstep } from '../core/math';
 import { getCircuitProfile } from './circuitProfiles';
 import { districtRoutes, routeNotes } from './districtRoutes';
 import { escapeWidth } from './venueRunoff';
@@ -50,26 +51,48 @@ const VENUES = {
   },
 } satisfies Record<keyof typeof layouts, MappedCircuit>;
 
-export type MappedCircuitId = keyof typeof VENUES;
+type OriginalId = keyof typeof VENUES;
+export type MappedCircuitId = keyof typeof catalog.timing;
+function district(id: MappedCircuitId) {
+  const circuit = DISTRICT_CIRCUITS.find(entry => entry.id === id);
+  if (!circuit) throw new Error('Unknown circuit '+id);
+  return circuit;
+}
 
 export function mappedCircuitRoad(id: MappedCircuitId): TrackControlPoint[] {
-  return roadPoints(id, VENUES[id], layouts[id].road);
+  if (!(id in VENUES)) return district(id).roadPoints();
+  const key = id as OriginalId;
+  return roadPoints(key, VENUES[key], layouts[key].road);
 }
 
 function roadPoints(id: string, venue: MappedCircuit, road: number[][]): TrackControlPoint[] {
   let distance=0;
   return road.map(([x, y, z], i) => {
     if (i) distance+=Math.hypot(x-road[i-1][0],z-road[i-1][2]);
+    // Survey spikes on the lakeside section create a short 13% descent.
+    // Filter only the original 6 m samples, leaving edited heights and pit joins intact.
+    if (id === 'albert-park' && distance > 1750 && distance < 4600) {
+      let sum = 0, weight = 0;
+      for (let j = -30; j <= 30; j++) {
+        const w = Math.exp(-.005*j*j);
+        sum += road[i+j][1]*w;
+        weight += w;
+      }
+      y += (sum/weight-y)*smoothstep(1750,2100,distance)*smoothstep(4600,4250,distance);
+    }
     const previous = road[(i - 4 + road.length) % road.length];
     const next = road[(i + 4) % road.length];
     const incoming = Math.atan2(z - previous[2], x - previous[0]);
     const outgoing = Math.atan2(next[2] - z, next[0] - x);
     const angle = Math.atan2(Math.sin(outgoing - incoming), Math.cos(outgoing - incoming));
     const openRunoff = id !== 'albert-park' && venue.verge>4;
-    const extra = Math.min(Math.abs(angle) * (id === 'buddh' ? 11 : 7), 9);
-    // Keep surveyed street corridors narrow. On permanent circuits blend
-    // from a straight verge into a long escape zone outside each bend.
-    const roadWidth = openRunoff ? Math.max(13.9, venue.width) : venue.width;
+    // Opposing legs along the Baku waterfront are only ~10 m apart.
+    // Ease the two widths down locally to leave room for the divider.
+    const pinch = id === 'district-17' ? Math.max(0, Math.min(1,
+      (260 - Math.abs(distance - 2210)) / 55)) : 0;
+    const other = id === 'district-17' ? Math.max(0, Math.min(1, (260 - Math.abs(distance - 4760)) / 55)) : 0;
+    const roadWidth = openRunoff ? Math.max(13.2, venue.width) : venue.width - 2.2 * Math.max(pinch, other);
+    const extra = Math.min(Math.abs(angle) * (id === 'buddh' ? 4.2 : 3.2), 4.2);
     const escape = openRunoff ? Math.min(34, 13 + Math.abs(angle) * 43) : venue.verge + extra;
     return {
       x, y, z, width: roadWidth + extra * (id === 'buddh' ? 0.36 : 0.14), bankingDeg: 0,
@@ -83,14 +106,16 @@ function roadPoints(id: string, venue: MappedCircuit, road: number[][]): TrackCo
 
 export function createMappedCircuit(id: MappedCircuitId, points = mappedCircuitRoad(id),
   editPit?: (track: TrackSpline, original: PitLaneSpec) => PitLaneSpec): TrackSpline {
-  return buildCircuit(id, VENUES[id], points, layouts[id].pit, editPit);
+  if (!(id in VENUES)) return district(id).build(points, editPit);
+  const key = id as OriginalId;
+  return buildCircuit(key, VENUES[key], points, layouts[key].pit, editPit);
 }
 
 function buildCircuit(id: keyof typeof catalog.timing, venue: MappedCircuit, points: TrackControlPoint[], pit: number[][],
   editPit?: (track: TrackSpline, original: PitLaneSpec) => PitLaneSpec): TrackSpline {
 
   const pitBase = { entryS: Infinity, exitS: -Infinity, lateralOffset: 15, speedLimitMs: venue.pitLimitKmh / 3.6 };
-  const preliminary = new TrackSpline(points, [], pitBase, 4, undefined, {}, false, !!editPit);
+  const preliminary = new TrackSpline(points, [], pitBase, 4, undefined, {}, false, true);
   const path: Vec3[] = pit.map(([x, y, z]) => ({ x, y, z }));
   const first = path[0], last = path[path.length - 1];
   const entryS = preliminary.queryGround(first.x, first.z).trackS;
@@ -113,9 +138,16 @@ function buildCircuit(id: keyof typeof catalog.timing, venue: MappedCircuit, poi
   };
 
   const result = new TrackSpline(points, buildKerbs(preliminary, id), editPit?.(preliminary, pitLane) ?? pitLane,
-    4, [catalog.timing[id].s1, catalog.timing[id].s2], venue.drivingLine, false, !!editPit);
+    4, [catalog.timing[id].s1, catalog.timing[id].s2], venue.drivingLine, false, true);
+  // 2024 FIA race configuration. Width is documented, longitudinal
+  // placement is estimated from our Turn 9 and 10 exit kerbs.
+  if (id === 'red-bull-ring') {
+    for (const zone of result.kerbZones) {
+      if (zone.side === 'left' && (Math.abs(zone.startS-3680)<40 || Math.abs(zone.startS-3867)<40)) zone.gravelWidth = 2.5;
+    }
+  }
   result.wideAprons = true;
-  if (!editPit && venue.verge > 4 && id !== 'albert-park') result.kerbWidth = 2;
+  if (venue.verge > 4 && id !== 'albert-park') result.kerbWidth = 2;
   return result;
 }
 
@@ -138,10 +170,21 @@ function buildKerbs(track: TrackSpline, venueId?: string): KerbZone[] {
     start = s;
     active = side;
   }
-  return zones;
+  // Exit strips can run into the next apex. Keep one continuous rib phase.
+  const merged: KerbZone[] = [];
+  const last: Partial<Record<KerbZone['side'], KerbZone>> = {};
+  for (const zone of zones) {
+    const previous = last[zone.side];
+    if (previous && previous.endS >= zone.startS) previous.endS = Math.max(previous.endS,zone.endS);
+    else {
+      merged.push(zone);
+      last[zone.side] = zone;
+    }
+  }
+  return merged;
 }
 
-export const MAPPED_CIRCUITS = (Object.keys(VENUES) as MappedCircuitId[]).map(id => {
+export const MAPPED_CIRCUITS = (Object.keys(VENUES) as OriginalId[]).map(id => {
   const { name, shortName, country, description, pitLimitKmh, accent, brakingPoints } = VENUES[id];
   const { lengthM } = catalog.timing[id];
   const { bounds, lake, stands } = layouts[id];
@@ -154,7 +197,7 @@ export const DISTRICT_CIRCUITS = districtRoutes.map(route => {
   const { city:shortName, name, country, region, lengthM, accent, corners, road, pit,
     braking:brakingPoints, width, wall, boxes, limiter, merge } = route;
   const id = route.id as keyof typeof catalog.timing;
-  const street = ['district-04','district-12','district-14','district-17','district-18'].includes(id);
+  const street = ['district-12','district-14','district-17','district-18'].includes(id);
   const pitLimitKmh = street ? 60 : 80;
   const description = routeNotes[route.source];
   const venue: MappedCircuit = {
@@ -169,7 +212,12 @@ export const DISTRICT_CIRCUITS = districtRoutes.map(route => {
   const x=Math.round((Math.max(...xs)+Math.min(...xs))/2), z=Math.round((Math.max(...zs)+Math.min(...zs))/2);
   const landscape: CircuitLandscapeProfile = {id,name,accent,brakingPoints,
     bounds:[x-2760,z-2760,x+2760,z+2760],stands:[],region,turns:corners,
-    lake:id==='district-04' ? [[100,-198],[432,-247],[453,-93],[321,129],[202,155],[126,100],[110,-24]] : []};
+    lake:[]};
   return {id,name,shortName,country,description,pitLimitKmh,lengthM,landscape,lapRecordId:'gp-'+route.source,
+    roadPoints: () => roadPoints(id, venue, road),
+    build: (points: TrackControlPoint[], editPit?: (track: TrackSpline, original: PitLaneSpec) => PitLaneSpec) =>
+      buildCircuit(id, venue, points, pit, editPit),
     createTrack:()=>buildCircuit(id,venue,roadPoints(id,venue,road),pit)};
 });
+
+export const CIRCUIT_CATALOG = [...MAPPED_CIRCUITS, ...DISTRICT_CIRCUITS];

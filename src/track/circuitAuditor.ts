@@ -146,7 +146,6 @@ export function auditCircuitScene(
     'Runoff embankments',
     'Trackside sidewalk',
     'Barrier concrete plinth',
-    'Monaco Fairmont Hairpin island',
   ]);
 
   const vA = new THREE.Vector3();

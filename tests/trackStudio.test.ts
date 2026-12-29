@@ -82,14 +82,22 @@ describe('Track Editor', () => {
     const camera = new PerspectiveCamera();
     camera.position.copy(tree.boundingSphere!.center);
     scene.update(camera, 2);
-    expect(tree.geometry.index!.count / 3).toBe(10);
+    expect(tree.geometry.index!.count / 3).toBeLessThan(600);
+    const layers = tree.geometry.getAttribute('treeLayer');
+    let trunkFaces = 0, inclined = 0;
     const vertices = tree.geometry.getAttribute('position');
     for (let i = 0; i < vertices.count; i += 4) {
       const origin = new Vector3().fromBufferAttribute(vertices, i);
       const base = new Vector3().fromBufferAttribute(vertices, i + 1).sub(origin);
       const side = new Vector3().fromBufferAttribute(vertices, i + 3).sub(origin);
-      expect(Math.abs(base.cross(side).normalize().y)).toBeLessThan(0.18);
+      const tilt = Math.abs(base.cross(side).normalize().y);
+      if (layers.getX(i) === 2) trunkFaces++;
+      if (layers.getX(i) === 0) expect(tilt).toBeLessThan(0.18);
+      if (tilt > 0.3) inclined++;
     }
+    expect(trunkFaces).toBeGreaterThan(100);
+    expect(inclined).toBeGreaterThan(90);
+    expect(tree.geometry.getAttribute("firPosition").count).toBe(vertices.count);
     camera.position.x += 2400;
     scene.update(camera, 2);
     expect(tree.visible).toBe(false);
@@ -483,4 +491,57 @@ describe('Track Editor', () => {
     expect(reduced.getAttribute('uv').count).toBe(reduced.getAttribute('position').count);
     expect(reduced.getAttribute('color').getX(0)).toBeCloseTo(128 / 255);
   });
+});
+
+it('combines nine distant woodland tiles without drawing their trees twice', () => {
+  const trees: number[] = [];
+  for (let i=0;i<9;i++) trees.push(10+84*(i%3),0,10+84*Math.floor(i/3),12,i%4);
+  const forest = buildForest(new Float32Array(trees),new Texture());
+  const camera = new PerspectiveCamera();
+  const visible = () => forest.group.children.filter(m=>m.visible) as InstancedMesh[];
+  camera.position.set(90,3,750);
+  forest.update(camera,2);
+  expect(visible()).toHaveLength(1);
+  expect(visible()[0].count).toBe(9);
+  camera.position.set(90,3,90);
+  forest.update(camera,2);
+  expect(visible()).toHaveLength(9);
+  expect(visible().reduce((sum,m)=>sum+m.count,0)).toBe(9);
+  forest.dispose();
+});
+
+it('keeps overhanging crowns clear of the rails and pit lane even after editor moves', () => {
+  const track = createMappedCircuit('red-bull-ring');
+  const s = track.samples[0];
+  const x = s.pos.x+s.right.x*(s.rightBarrier+4);
+  const z = s.pos.z+s.right.z*(s.rightBarrier+4);
+  expect(treeClearance(x,z,7,[],track)).toBeDefined();
+  const pit = track.getPitBoxPose(3).position;
+  expect(treeClearance(pit.x,pit.z,7,[],track)).toBeDefined();
+  const forest = buildForest(new Float32Array([x,0,z,12,1]),new Texture(),{
+    editable:true, canopyBlocked:(a,b,r)=>!!treeClearance(a,b,r,[],track),
+  });
+  const mesh = forest.group.children[0] as InstancedMesh;
+  const matrix = new Matrix4();
+  mesh.getMatrixAt(0,matrix);
+  expect(matrix.getMaxScaleOnAxis()).toBe(0);
+  forest.moveTree(0,{x:8000,z:8000,lift:0,yaw:0});
+  mesh.getMatrixAt(0,matrix);
+  expect(matrix.getMaxScaleOnAxis()).toBe(12);
+  forest.moveTree(0,{x:pit.x,z:pit.z,lift:0,yaw:0});
+  mesh.getMatrixAt(0,matrix);
+  expect(matrix.getMaxScaleOnAxis()).toBe(0);
+  forest.dispose();
+});
+
+it('keeps the same silhouettes across consecutive forest detail levels', async () => {
+  const {forestCardGeometry} = await import('../src/track/forestCards');
+  const far = forestCardGeometry(0), middle = forestCardGeometry(1), near = forestCardGeometry(2);
+  for (const attribute of ['position','uv','treeLayer']) {
+    const a = far.getAttribute(attribute).array, b = middle.getAttribute(attribute).array;
+    const c = near.getAttribute(attribute).array;
+    expect(b.slice(0,a.length)).toEqual(a);
+    expect(c.slice(-b.length)).toEqual(b);
+  }
+  for(const geometry of [far,middle,near]) geometry.dispose();
 });

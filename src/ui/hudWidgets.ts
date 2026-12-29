@@ -39,10 +39,7 @@ export function hudIcon(name: keyof typeof HUD_ICONS, cls = ''): string {
   return `<svg${cls ? ` class="${cls}"` : ''} viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">${HUD_ICONS[name]}</svg>`;
 }
 
-/**
- * Circular GT7-style proximity radar showing the live road ribbon,
- * concentric range rings, player arrow, oriented rivals, and side blind-spot arcs.
- */
+/** Project nearby traffic and road edges into the player’s local frame. */
 export class ProximityRadar {
   public readonly canvas = document.createElement('canvas');
   private readonly ctx = this.canvas.getContext('2d')!;
@@ -50,7 +47,7 @@ export class ProximityRadar {
   private readonly leftPts: [number, number][] = [];
   private readonly rightPts: [number, number][] = [];
 
-  constructor(private readonly track: TrackSpline, private readonly accentColor = '#ff3846') {
+  constructor(private readonly track: TrackSpline, private readonly accentColor = '#e02830') {
     this.canvas.width = this.canvas.height = RADAR_SIZE;
     this.canvas.className = 'hud-radar-canvas';
     this.canvas.setAttribute('role', 'img');
@@ -67,16 +64,25 @@ export class ProximityRadar {
     ctx.clearRect(0, 0, S, S);
     ctx.save();
     ctx.beginPath();
-    ctx.arc(C, C, R, 0, Math.PI * 2);
+    ctx.roundRect(C - R, C - R, 2 * R, 2 * R, 12);
     ctx.clip();
-
-    // Subtle dark vignette base.
-    const bg = ctx.createRadialGradient(C, C, R * 0.1, C, C, R);
-    bg.addColorStop(0, 'rgba(12, 18, 28, 0.56)');
-    bg.addColorStop(0.75, 'rgba(10, 15, 24, 0.68)');
-    bg.addColorStop(1, 'rgba(6, 10, 16, 0.80)');
-    ctx.fillStyle = bg;
+    ctx.fillStyle = 'rgba(8, 10, 14, 0.72)';
     ctx.fillRect(0, 0, S, S);
+
+    // Subtle concentric distance rings & fine cardinal hairlines
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.11)';
+    ctx.lineWidth = 1.25;
+    for (const frac of [0.34, 0.67]) {
+      ctx.beginPath();
+      ctx.arc(C, C, R * frac, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.beginPath();
+    ctx.moveTo(C - R, C);
+    ctx.lineTo(C + R, C);
+    ctx.moveTo(C, C - R);
+    ctx.lineTo(C, C + R);
+    ctx.stroke();
 
     // Live track road surface projected into player-local frame.
     const heading = quatRotateVec3(this.heading, player.orientation, CAR_FORWARD);
@@ -114,112 +120,128 @@ export class ProximityRadar {
       ctx.closePath();
 
       const roadGrad = ctx.createLinearGradient(0, C - R, 0, C + R);
-      roadGrad.addColorStop(0, 'rgba(220, 232, 248, 0.04)');
-      roadGrad.addColorStop(0.28, 'rgba(220, 232, 248, 0.24)');
-      roadGrad.addColorStop(0.72, 'rgba(220, 232, 248, 0.24)');
-      roadGrad.addColorStop(1, 'rgba(220, 232, 248, 0.04)');
+      roadGrad.addColorStop(0, 'rgba(255, 255, 255, 0.04)');
+      roadGrad.addColorStop(0.24, 'rgba(255, 255, 255, 0.18)');
+      roadGrad.addColorStop(0.76, 'rgba(255, 255, 255, 0.18)');
+      roadGrad.addColorStop(1, 'rgba(255, 255, 255, 0.04)');
       ctx.fillStyle = roadGrad;
       ctx.fill();
 
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.42)';
-      ctx.lineWidth = 1.6;
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.66)';
+      ctx.lineWidth = 2.0;
       for (const pts of [this.leftPts, this.rightPts]) {
         ctx.beginPath();
         ctx.moveTo(pts[0][0], pts[0][1]);
         for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
         ctx.stroke();
       }
-    }
-
-    // Concentric range rings & crosshairs.
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)';
-    ctx.lineWidth = 1;
-    for (const meters of [12, 24, 34]) {
+      // Subtle dashed centerline for crisp orientation inside the radar scope
+      ctx.save();
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.24)';
+      ctx.lineWidth = 1.25;
+      ctx.setLineDash([6, 8]);
       ctx.beginPath();
-      ctx.arc(C, C, meters * scale, 0, Math.PI * 2);
+      for (let i = 0; i < this.leftPts.length; i++) {
+        const mx = (this.leftPts[i][0] + this.rightPts[i][0]) * 0.5;
+        const my = (this.leftPts[i][1] + this.rightPts[i][1]) * 0.5;
+        if (i === 0) ctx.moveTo(mx, my);
+        else ctx.lineTo(mx, my);
+      }
       ctx.stroke();
+      ctx.restore();
     }
+
+    // Crisp side distance ticks
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.36)';
+    ctx.lineWidth = 1.6;
     ctx.beginPath();
-    ctx.moveTo(C, C - R);
-    ctx.lineTo(C, C + R);
-    ctx.moveTo(C - R, C);
-    ctx.lineTo(C + R, C);
+    for (let m = -20; m <= 20; m += 10) {
+      const y = C + m * scale;
+      const width = m === 0 ? 14 : 7;
+      ctx.moveTo(C - R + 5, y);
+      ctx.lineTo(C - R + 5 + width, y);
+      ctx.moveTo(C + R - 5, y);
+      ctx.lineTo(C + R - 5 - width, y);
+    }
     ctx.stroke();
 
-    // Diagonal bearing lines (GT7 radar signature geometry).
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
-    const d = R * 0.707;
-    ctx.beginPath();
-    ctx.moveTo(C - d, C - d);
-    ctx.lineTo(C + d, C + d);
-    ctx.moveTo(C + d, C - d);
-    ctx.lineTo(C - d, C + d);
-    ctx.stroke();
+    const drawCarSilhouette = (hw: number, hl: number, fill: string, stroke: string, windshield: string) => {
+      ctx.beginPath();
+      ctx.moveTo(0, -hl);
+      ctx.quadraticCurveTo(hw, -hl * 0.96, hw, -hl * 0.45);
+      ctx.lineTo(hw, hl * 0.86);
+      ctx.quadraticCurveTo(hw, hl, hw * 0.65, hl);
+      ctx.lineTo(-hw * 0.65, hl);
+      ctx.quadraticCurveTo(-hw, hl, -hw, hl * 0.86);
+      ctx.lineTo(-hw, -hl * 0.45);
+      ctx.quadraticCurveTo(-hw, -hl * 0.96, 0, -hl);
+      ctx.closePath();
+      ctx.fillStyle = fill;
+      ctx.fill();
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+      // Subtle cockpit windscreen visor for instant heading read
+      ctx.fillStyle = windshield;
+      ctx.fillRect(-hw * 0.68, -hl * 0.42, hw * 1.36, hl * 0.34);
+    };
 
-    // Rival vehicle silhouettes / chevrons.
+    let traffic = false;
     for (const b of blips) {
       const dist = Math.hypot(b.dx, b.dz);
       if (dist > RADAR_RANGE_M + 4) continue;
+      traffic = true;
       const bx = C + b.dx * scale;
       const by = C + b.dz * scale;
       const close = dist < 11;
+      const caution = !close && dist < 19;
       ctx.save();
       ctx.translate(bx, by);
       ctx.rotate(b.relYaw);
-      ctx.fillStyle = close ? '#ff555c' : (b.color || '#eaf2fc');
-      ctx.strokeStyle = 'rgba(8, 12, 20, 0.85)';
-      ctx.lineWidth = 1.4;
-      const hw = 6.2;
-      const hl = 12.2;
-      ctx.beginPath();
-      ctx.roundRect(-hw, -hl, hw * 2, hl * 2, 3);
-      ctx.fill();
-      ctx.stroke();
+      drawCarSilhouette(
+        7.0,
+        14.0,
+        close ? '#ef333b' : caution ? '#f5a623' : (b.color || '#d8dee8'),
+        'rgba(8, 10, 14, 0.9)',
+        'rgba(8, 10, 14, 0.55)',
+      );
       ctx.restore();
     }
 
-    // Player chevron centered.
+    // Player GT3 silhouette: high-contrast titanium white with motorsport crimson visor/nose
     ctx.save();
     ctx.translate(C, C);
-    ctx.beginPath();
-    ctx.moveTo(0, -10.5);
-    ctx.lineTo(6.8, 8.2);
-    ctx.lineTo(0, 4.4);
-    ctx.lineTo(-6.8, 8.2);
-    ctx.closePath();
-    ctx.fillStyle = this.accentColor;
-    ctx.fill();
-    ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 1.4;
-    ctx.stroke();
+    drawCarSilhouette(7.8, 15.6, '#f4f6f9', 'rgba(8, 10, 14, 0.9)', this.accentColor);
+    ctx.restore();
     ctx.restore();
 
-    ctx.restore();
-
-    // Outer hairline ring + side blind-spot proximity arcs.
+    // Crisp outer hairline frame
+    ctx.save();
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
-    ctx.lineWidth = 1.4;
+    ctx.lineWidth = 2.0;
     ctx.beginPath();
-    ctx.arc(C, C, R, 0, Math.PI * 2);
+    ctx.roundRect(C - R, C - R, 2 * R, 2 * R, 12);
     ctx.stroke();
+    ctx.restore();
+    this.canvas.classList.toggle('is-clear', !traffic);
 
     const alert = radarProximityAlert(blips);
-    const drawAlertArc = (start: number, end: number, intensity: number) => {
-      if (intensity <= 0.02) return;
+    const warning = (intensity: number, x: number, y: number, dx: number, dy: number) => {
+      if (intensity <= .02) return;
       ctx.save();
-      ctx.strokeStyle = intensity > 0.55
-        ? `rgba(255, 58, 72, ${(0.35 + intensity * 0.65).toFixed(2)})`
-        : `rgba(255, 184, 68, ${(0.3 + intensity * 0.65).toFixed(2)})`;
-      ctx.lineWidth = 4 + intensity * 3;
+      ctx.strokeStyle = intensity > .55 ? '#ff4356' : '#ffb844';
+      ctx.globalAlpha = .55 + .45 * intensity;
+      ctx.lineWidth = 5 + 5 * intensity;
       ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.arc(C, C, R - 1, start, end);
+      ctx.moveTo(x - dx, y - dy);
+      ctx.lineTo(x + dx, y + dy);
       ctx.stroke();
       ctx.restore();
     };
-    drawAlertArc(Math.PI * 0.72, Math.PI * 1.28, alert.left);
-    drawAlertArc(-Math.PI * 0.28, Math.PI * 0.28, alert.right);
-    drawAlertArc(Math.PI * 0.34, Math.PI * 0.66, alert.rear);
+    warning(alert.left, C - R, C, 0, R / 2);
+    warning(alert.right, C + R, C, 0, R / 2);
+    warning(alert.rear, C, C + R, R / 2, 0);
   }
 }
 
@@ -241,7 +263,7 @@ const MFD_LABELS: Record<MfdPage, string> = {
 };
 
 export function createMfdWidget(track: TrackSpline, initialPage: MfdPage = 'radar'): MfdController {
-  const radar = new ProximityRadar(track, '#ff3a48');
+  const radar = new ProximityRadar(track);
   let page: MfdPage = initialPage;
   let lastLapKey = '';
 
@@ -390,59 +412,15 @@ export function createMfdWidget(track: TrackSpline, initialPage: MfdPage = 'rada
   };
 }
 
-/**
- * SVG semicircle dial gauge (used for GT3 Fuel E—F and Boost/Power).
- */
-export function buildArcGaugeSvg(idPrefix: string, radius = 32, stroke = 4.2, startDeg = -135, endDeg = 135): string {
-  const polar = (deg: number, r = radius) => {
-    const a = (deg - 90) * Math.PI / 180;
-    return [44 + Math.cos(a) * r, 44 + Math.sin(a) * r];
-  };
-  const [sx, sy] = polar(startDeg);
-  const [ex, ey] = polar(endDeg);
-  const large = Math.abs(endDeg - startDeg) > 180 ? 1 : 0;
-  const d = `M ${sx.toFixed(2)} ${sy.toFixed(2)} A ${radius} ${radius} 0 ${large} 1 ${ex.toFixed(2)} ${ey.toFixed(2)}`;
-  const arcLen = Math.PI * radius * Math.abs(endDeg - startDeg) / 180;
-  const ticks: string[] = [];
-  for (let i = 0; i <= 8; i++) {
-    const deg = startDeg + (endDeg - startDeg) * (i / 8);
-    const major = i % 2 === 0;
-    const [x1, y1] = polar(deg, radius - (major ? 6.5 : 4));
-    const [x2, y2] = polar(deg, radius - 1.5);
-    ticks.push(`<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" class="${major ? 'arc-tick-major' : 'arc-tick'}"/>`);
-  }
-  return `<svg class="hud-arc-svg" viewBox="0 0 88 78" aria-hidden="true">
-    <path class="arc-track" d="${d}" stroke-width="${stroke}" stroke-linecap="butt" fill="none"/>
-    <path class="arc-fill" data-arc="${idPrefix}" d="${d}" stroke-width="${stroke}" stroke-linecap="butt" fill="none"
-      stroke-dasharray="${arcLen.toFixed(2)}" stroke-dashoffset="${arcLen.toFixed(2)}" data-arc-len="${arcLen.toFixed(2)}"/>
-    ${ticks.join('')}
-  </svg>`;
-}
-
-export function setArcGaugeFraction(svgHost: Element, idPrefix: string, frac: number): void {
-  const path = svgHost.querySelector<SVGPathElement>(`[data-arc="${idPrefix}"]`);
-  if (!path) return;
-  const len = Number(path.dataset.arcLen || 0);
-  const clamped = clamp(frac, 0, 1);
-  path.style.strokeDashoffset = (len * (1 - clamped)).toFixed(2);
-}
-
-/**
- * Curved GT7-style contoured RPM bar arching along the top of the speed/gear pod.
- */
-export function buildGtRpmArchSvg(): string {
-  const segs = 28;
-  const rects: string[] = [];
-  for (let i = 0; i < segs; i++) {
-    const t = i / (segs - 1);
-    const x = 8 + t * 224;
-    // Gentle arch curving higher in the middle.
-    const y = 11 - Math.sin(t * Math.PI) * 6.5;
-    const h = 4.6 + (t > 0.72 ? (t - 0.72) * 5.2 : 0);
-    const zone = t >= 0.88 ? 'red' : t >= 0.74 ? 'amber' : 'base';
-    rects.push(`<rect class="gt-rpm-seg ${zone}" x="${x.toFixed(1)}" y="${(y - h * 0.5).toFixed(1)}" width="5.6" height="${h.toFixed(1)}" rx="0.8"/>`);
-  }
-  return `<svg class="gt-rpm-arch" viewBox="0 0 240 20" preserveAspectRatio="none" aria-hidden="true">${rects.join('')}</svg>`;
+/** Rising shift lights aligned to the slant of the gear marker. */
+export function buildShiftLights(): string {
+  const steps = 24;
+  const bars = Array.from({ length: steps }, (_, i) => {
+    const height = 5 + 8 * (i / (steps - 1)) ** 2;
+    const zone = i >= 21 ? 'red' : i >= 17 ? 'amber' : 'base';
+    return `<rect class="gt-rpm-seg ${zone}" x="${6 + i * 10}" y="${14 - height}" width="7.5" height="${height}" rx="0.8"/>`;
+  });
+  return `<svg class="shift-lights" viewBox="0 0 244 15" preserveAspectRatio="none" aria-hidden="true"><g transform="skewX(-18)">${bars.join('')}</g></svg>`;
 }
 
 /**

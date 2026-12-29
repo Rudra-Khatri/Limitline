@@ -37,7 +37,7 @@ describe('GT7 paint finishes, clearcoat, and custom livery pipeline', () => {
     expect(gtPaint.material.metalness).toBeCloseTo(0.16);
     gtPaint.set(0xd91c24, 0xffffff, 0, null, 'chrome');
     expect(gtPaint.material.metalness).toBe(1);
-    expect(gtPaint.material.envMapIntensity).toBeGreaterThan(2.2);
+    expect(gtPaint.material.envMapIntensity).toBeCloseTo(1.16);
     gtPaint.set(0xd91c24, 0xffffff, 0, null, 'metallic');
     expect(gtPaint.material.roughness).toBeCloseTo(0.14);
     expect(gtPaint.material.metalness).toBeCloseTo(0.72);

@@ -95,3 +95,12 @@ describe('Circuit architecture',()=>{
     }
   });
 });
+
+it('reserves only spectator seating when generating race scenery',()=>{
+  const {createTrack, landscape} = MAPPED_CIRCUITS[0];
+  const items = venueSceneryItems(createTrack(), landscape, true);
+  expect(items.length).toBeGreaterThan(0);
+  for(const item of items) {
+    expect(item.facility?.kind === 'grandstand' || /^(mapped-stand-|straight-stand-|terrace-|kit-(stand|main)-)/.test(item.id)).toBe(true);
+  }
+});

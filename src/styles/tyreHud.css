@@ -4,10 +4,10 @@
   bottom: clamp(12px, 3vh, 28px);
   width: clamp(171px, 17vw, 232px);
   padding: 7px 8px 6px;
-  border-bottom: 2px solid #a8c5e4;
-  background: linear-gradient(145deg, #223651ec, #101927ec 56%);
-  color: #f0f7ff;
-  box-shadow: 0 5px 15px #0308124d;
+  border-bottom: 2px solid #e02830;
+  background: linear-gradient(145deg, rgba(20, 23, 30, 0.92), rgba(10, 12, 16, 0.94) 56%);
+  color: #f4f6f9;
+  box-shadow: 0 5px 15px rgba(0, 0, 0, 0.45);
   clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 0 100%);
 }
 
@@ -32,18 +32,18 @@
 .tyre-grid :is(th, td):first-child { text-align: left; }
 .tyre-grid thead { color: #b4cae3; font: 650 9px / 1.1 var(--font-sans); text-transform: uppercase; }
 .tyre-cell {
-  --tyre-state: #c8fb68;
+  --tyre-state: #1ed16d;
   --tyre-life: 100%;
-  border-top: 1px solid #9dbde42e;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
 }
-.tyre-cell:nth-child(even) { background: #cfe7ff0b; }
-.tyre-cell:nth-child(3) { border-top-color: #9dbde478; }
+.tyre-cell:nth-child(even) { background: rgba(255, 255, 255, 0.03); }
+.tyre-cell:nth-child(3) { border-top-color: rgba(255, 255, 255, 0.24); }
 .tyre-cell th i { display: inline-block; width: 6px; height: 9px; margin-right: 4px; background: var(--tyre-state); transform: skewX(-11deg); }
 .tyre-cell td:nth-child(2) { color: var(--tyre-state); }
-.tyre-cell[data-tyre-state="cold"] { --tyre-state: #8ad8ff; }
-.tyre-cell[data-tyre-state="warm"] { --tyre-state: #ffd292; }
-.tyre-cell[data-tyre-state="hot"] { --tyre-state: #ff9c95; }
-.tyre-cell[data-brake-hot="true"] td:nth-child(3), .tyre-cell[data-tyre-low="true"] .tyre-life { color: #ff9c95; }
+.tyre-cell[data-tyre-state="cold"] { --tyre-state: #5cc8ff; }
+.tyre-cell[data-tyre-state="warm"] { --tyre-state: #f5a623; }
+.tyre-cell[data-tyre-state="hot"] { --tyre-state: #ef333b; }
+.tyre-cell[data-brake-hot="true"] td:nth-child(3), .tyre-cell[data-tyre-low="true"] .tyre-life { color: #ff545c; }
 .tyre-life i {
   display: block;
   height: 2px;

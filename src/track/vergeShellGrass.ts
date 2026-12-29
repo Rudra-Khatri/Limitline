@@ -7,12 +7,12 @@ import { turfTime, type TurfOptions } from './scannedGround';
 
 const SHELL_TEX_SIZE = 256;
 const MAX_SHELL_LAYERS = 6;
-const SHELL_MAX_HEIGHT_M = 0.115;
-const SHELL_BAND_M = 6.4;
+const SHELL_MAX_HEIGHT_M = 0.125;
+const SHELL_BAND_M = 9.2;
 // Push fade well past 2.5 seconds of travel at 300 km/h so grass never visibly draws in ahead.
 const SHELL_FADE_START_M = 115.0;
 const SHELL_FADE_END_M = 230.0;
-const LIP_HEIGHT_M = 0.105;
+const LIP_HEIGHT_M = 0.115;
 
 export interface VergeShellSample {
   wx: number;
@@ -66,50 +66,78 @@ export function getTurfShellTexture(): THREE.DataTexture {
   const clump = new Float32Array(size * size);
   const rand = mulberry32(0x2026f1);
 
-  // Smooth multi-harmonic clump base so blades naturally gather into lush real tufts.
+  // Multi-harmonic + seeded random irregular tuft pockets so blades grow in organic clumps
+  // with taller wild clusters and shorter/sparser mown hollows instead of uniform carpet.
+  const patches: { x: number; y: number; r: number; boost: number }[] = [];
+  for (let p = 0; p < 42; p++) {
+    patches.push({
+      x: rand() * size,
+      y: rand() * size,
+      r: 14 + rand() * 34,
+      boost: (rand() < 0.42 ? -1 : 1) * (0.22 + rand() * 0.42),
+    });
+  }
   for (let y = 0; y < size; y++) {
     const v = (y / size) * Math.PI * 2;
     for (let x = 0; x < size; x++) {
       const u = (x / size) * Math.PI * 2;
-      const c = 0.50
-        + 0.20 * Math.sin(u * 2 + Math.cos(v * 3))
-        + 0.16 * Math.cos(v * 2 - Math.sin(u * 2 + 0.7))
-        + 0.14 * Math.sin(u * 5 + v * 4 + 1.4);
+      let c = 0.50
+        + 0.22 * Math.sin(u * 2 + Math.cos(v * 3))
+        + 0.17 * Math.cos(v * 2 - Math.sin(u * 2 + 0.7))
+        + 0.13 * Math.sin(u * 5 + v * 4 + 1.4);
+      for (let p = 0; p < patches.length; p++) {
+        const pt = patches[p];
+        let dx = Math.abs(x - pt.x);
+        let dy = Math.abs(y - pt.y);
+        if (dx > size * 0.5) dx = size - dx;
+        if (dy > size * 0.5) dy = size - dy;
+        const d2 = dx * dx + dy * dy;
+        const r2 = pt.r * pt.r;
+        if (d2 < r2) {
+          const w = 1 - d2 / r2;
+          c += pt.boost * w * w;
+        }
+      }
       const idx = y * size + x;
-      clump[idx] = clamp(c, 0.15, 1.0);
-      height[idx] = 0.08 + 0.10 * clump[idx];
-      warmth[idx] = 0.42 + 0.20 * clump[idx];
+      clump[idx] = clamp(c, 0.08, 1.0);
+      height[idx] = 0.04 + 0.10 * clump[idx];
+      warmth[idx] = clamp(0.32 + 0.28 * (1 - clump[idx]), 0.10, 0.90);
     }
   }
 
-  // Paint ~4,600 overlapping tapered tilted grass blades (~5,600 blades/m^2 at 0.90 m tile).
-  const bladeCount = 4600;
+  // Paint ~4,800 overlapping curved, tapered grass blades grouped into natural uneven tufts.
+  const bladeCount = 4800;
   for (let b = 0; b < bladeCount; b++) {
     const bx = rand() * size;
     const by = rand() * size;
-    const angle = rand() * Math.PI * 2;
-    const dx = Math.cos(angle);
-    const dy = Math.sin(angle);
-    const px = -dy;
-    const py = dx;
     const localClump = clump[((Math.floor(by) % size) * size) + (Math.floor(bx) % size)];
-    const bladeLen = 4.2 + rand() * 5.8;
-    const halfWidthRoot = 1.05 + rand() * 0.95;
-    const peakH = clamp(0.42 + rand() * 0.58 * (0.72 + 0.34 * localClump), 0.30, 1.0);
-    const bladeWarm = clamp(0.18 + rand() * 0.72 + (peakH - 0.65) * 0.22, 0.0, 1.0);
+    // Skip a few blades inside sparse pockets so soil/roots peek through naturally.
+    if (localClump < 0.24 && rand() < 0.42) continue;
+    const angle = rand() * Math.PI * 2;
+    const curve = (rand() - 0.5) * 0.9;
+    const bladeLen = 3.2 + rand() * 7.2 * (0.62 + 0.52 * localClump);
+    const halfWidthRoot = 0.95 + rand() * 1.1;
+    const wildTuft = rand() < 0.14 ? 0.18 : 0.0;
+    const peakH = clamp(0.24 + rand() * 0.72 * (0.50 + 0.62 * localClump) + wildTuft, 0.18, 1.0);
+    const bladeWarm = clamp(0.10 + rand() * 0.84 + (peakH - 0.60) * 0.26 + (1 - localClump) * 0.18, 0.0, 1.0);
 
     const steps = Math.ceil(bladeLen * 2);
     for (let s = 0; s <= steps; s++) {
       const t = s / steps;
-      const hw = halfWidthRoot * (1.0 - t * 0.74);
-      const spineH = peakH * (1.0 - t * 0.30);
-      const cx = bx + dx * (t * bladeLen);
-      const cy = by + dy * (t * bladeLen);
+      const curAngle = angle + curve * t * t;
+      const dx = Math.cos(curAngle);
+      const dy = Math.sin(curAngle);
+      const px = -dy;
+      const py = dx;
+      const hw = halfWidthRoot * (1.0 - t * 0.78);
+      const spineH = peakH * (1.0 - t * 0.34);
+      const cx = bx + Math.cos(angle + curve * t * 0.33) * (t * bladeLen);
+      const cy = by + Math.sin(angle + curve * t * 0.33) * (t * bladeLen);
       const wSteps = Math.max(1, Math.ceil(hw));
       for (let w = -wSteps; w <= wSteps; w++) {
         const across = Math.abs(w) / Math.max(hw, 0.45);
         if (across > 1.0) continue;
-        const h = spineH * (1.0 - across * across * 0.42);
+        const h = spineH * (1.0 - across * across * 0.46);
         const ix = ((Math.floor(cx + px * w) % size) + size) % size;
         const iy = ((Math.floor(cy + py * w) % size) + size) % size;
         const idx = iy * size + ix;
@@ -220,9 +248,10 @@ export function buildVergeShellGrass(
   const sPos: number[] = [];
   const sNrm: number[] = [];
   const sMask: number[] = []; // (distFromGrass, grassWeight, bankStrength, lapM)
+  const sTan: number[] = []; // track-forward unit tangent (matches scannedGround mowing stripes)
   const sIdx: number[] = [];
 
-  // 2) Continuous vertical angled grass lip fringe directly along the edge of the white line / kerb
+  // 2) Continuous organic angled grass lip fringe directly along the edge of the white line / kerb
   const lPos: number[] = [];
   const lNrm: number[] = [];
   const lUv: number[] = []; // (alongM, topFrac 0..1)
@@ -238,6 +267,7 @@ export function buildVergeShellGrass(
       sPos.push(p.wx, p.wy, p.wz);
       sNrm.push(p.nx, p.ny, p.nz);
       sMask.push(p.distFromGrass, p.grassWeight, p.bankStrength, p.lapM);
+      sTan.push(-p.side * p.outZ, p.side * p.outX);
     }
     if (i + 1 < nRows) {
       const next = strips[i + 1];
@@ -257,19 +287,22 @@ export function buildVergeShellGrass(
           else sIdx.push(a, b, b + 1, a, b + 1, a + 1);
         }
 
-        // Angled overhanging blade fringe right along column 0 (the white line / kerb edge)
+        // Angled overhanging blade fringe right along column 0 with subtle organic lateral wobble.
         const p0 = row[0];
         const p1 = next[0];
         if (Math.max(p0.grassWeight, p1.grassWeight) > 0.12 && Math.max(p0.bankStrength, p1.bankStrength) > 0.10) {
           const lb = lPos.length / 3;
-          // Lean tips slightly back over the turf bank while rooting slightly inside the soil crease.
-          const rootOff = -0.02;
-          const tipOff = 0.06;
+          const w0 = 0.03 * Math.sin(p0.lapM * 0.83 + p0.wx * 0.21) + 0.02 * Math.cos(p0.lapM * 2.1);
+          const w1 = 0.03 * Math.sin(p1.lapM * 0.83 + p1.wx * 0.21) + 0.02 * Math.cos(p1.lapM * 2.1);
+          const root0 = -0.025 + w0;
+          const tip0 = 0.065 + w0 * 1.3;
+          const root1 = -0.025 + w1;
+          const tip1 = 0.065 + w1 * 1.3;
           lPos.push(
-            p0.wx + p0.outX * rootOff, p0.wy - 0.015, p0.wz + p0.outZ * rootOff,
-            p0.wx + p0.outX * tipOff, p0.wy + LIP_HEIGHT_M * p0.grassWeight * p0.bankStrength, p0.wz + p0.outZ * tipOff,
-            p1.wx + p1.outX * rootOff, p1.wy - 0.015, p1.wz + p1.outZ * rootOff,
-            p1.wx + p1.outX * tipOff, p1.wy + LIP_HEIGHT_M * p1.grassWeight * p1.bankStrength, p1.wz + p1.outZ * tipOff,
+            p0.wx + p0.outX * root0, p0.wy - 0.015, p0.wz + p0.outZ * root0,
+            p0.wx + p0.outX * tip0, p0.wy + LIP_HEIGHT_M * p0.grassWeight * p0.bankStrength, p0.wz + p0.outZ * tip0,
+            p1.wx + p1.outX * root1, p1.wy - 0.015, p1.wz + p1.outZ * root1,
+            p1.wx + p1.outX * tip1, p1.wy + LIP_HEIGHT_M * p1.grassWeight * p1.bankStrength, p1.wz + p1.outZ * tip1,
           );
           lNrm.push(p0.nx, p0.ny, p0.nz, p0.nx, p0.ny, p0.nz, p1.nx, p1.ny, p1.nz, p1.nx, p1.ny, p1.nz);
           lUv.push(p0.lapM * 1.15, 0, p0.lapM * 1.15, 1, p1.lapM * 1.15, 0, p1.lapM * 1.15, 1);
@@ -285,6 +318,7 @@ export function buildVergeShellGrass(
   shellGeom.setAttribute('position', basePositions);
   shellGeom.setAttribute('normal', new THREE.Float32BufferAttribute(sNrm, 3));
   shellGeom.setAttribute('shellMask', new THREE.Float32BufferAttribute(sMask, 4));
+  shellGeom.setAttribute('shellTan', new THREE.Float32BufferAttribute(sTan, 2));
   // Draw order: instance 0 = tallest tips, instance N-1 = dense base (maximizes hardware early-Z!)
   const layerAttr = new THREE.InstancedBufferAttribute(new Float32Array([0, 1, 2, 3, 4, 5]), 1);
   shellGeom.setAttribute('shellIdx', layerAttr);
@@ -297,7 +331,28 @@ export function buildVergeShellGrass(
     metalness: 0.0,
     side: THREE.FrontSide,
   });
-  shellMat.customProgramCacheKey = () => (grassScan ? 'verge-shell-grass-scan' : 'verge-shell-grass');
+  shellMat.customProgramCacheKey = () => (grassScan ? 'verge-shell-grass-scan-v2' : 'verge-shell-grass-v2');
+  const shellNoiseGlsl = `
+    float shHash21(vec2 p) {
+      p = fract(p * vec2(123.34, 456.21));
+      p += dot(p, p + 45.32);
+      return fract(p.x * p.y);
+    }
+    float shNoise(vec2 p) {
+      vec2 i = floor(p);
+      vec2 f = fract(p);
+      f = f * f * (3.0 - 2.0 * f);
+      return mix(
+        mix(shHash21(i), shHash21(i + vec2(1.0, 0.0)), f.x),
+        mix(shHash21(i + vec2(0.0, 1.0)), shHash21(i + vec2(1.0, 1.0)), f.x),
+        f.y
+      );
+    }
+    float shFbm(vec2 p) {
+      return shNoise(p) * 0.62 + shNoise(p * 2.07 + vec2(19.3, 7.1)) * 0.38;
+    }
+  `;
+  const mowUniform = new THREE.Vector3(turf.stripeWidthM, turf.crossStripes, turf.stripeStrength);
   filterCarSpecular(shellMat, shader => {
     shader.uniforms.uShellTex = { value: shellTex };
     shader.uniforms.uShellCount = shellCountUniform;
@@ -306,11 +361,13 @@ export function buildVergeShellGrass(
     shader.uniforms.uTurfTime = turfTime;
     shader.uniforms.uTurfTint = { value: tintVec };
     shader.uniforms.uTurfDryness = { value: turf.dryness };
+    shader.uniforms.uTurfMow = { value: mowUniform };
     if (grassScan) shader.uniforms.uGrassScan = { value: grassScan };
 
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>
         attribute vec4 shellMask;
+        attribute vec2 shellTan;
         attribute float shellIdx;
         uniform float uShellCount;
         uniform float uShellFadeStart;
@@ -321,6 +378,9 @@ export function buildVergeShellGrass(
         varying float vShellDist;
         varying vec3 vShellViewVec;
         varying float vShellDensity;
+        varying float vShellEdgeDist;
+        varying vec2 vShellTan;
+        ${shellNoiseGlsl}
       `)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         float hNorm = clamp((uShellCount - shellIdx) / max(uShellCount, 1.0), 0.0, 1.0);
@@ -328,15 +388,20 @@ export function buildVergeShellGrass(
         float camDist = length(cameraPosition - baseWorld);
         float tipBias = mix(0.0, 32.0, smoothstep(0.45, 1.0, hNorm));
         float distFade = 1.0 - smoothstep(max(40.0, uShellFadeStart - tipBias), max(80.0, uShellFadeEnd - tipBias), camDist);
-        float innerTaper = smoothstep(0.0, 0.34, shellMask.x);
-        float outerTaper = 1.0 - smoothstep(${(SHELL_BAND_M - 2.0).toFixed(1)}, ${SHELL_BAND_M.toFixed(1)}, shellMask.x);
-        float patchNoise = 0.78 + 0.22 * sin(baseWorld.x * 0.37 + baseWorld.z * 0.29)
-          + 0.16 * cos(baseWorld.x * 0.81 - baseWorld.z * 0.67);
+        // Domain-warped organic inner & outer shell boundaries break up straight parallel carpet edges.
+        float innerWarp = (shNoise(baseWorld.xz * 0.36 + vec2(4.2, -2.7)) - 0.5) * 0.38
+          + (shNoise(baseWorld.xz * 1.15 - vec2(1.9, 6.4)) - 0.5) * 0.18;
+        float innerTaper = smoothstep(0.0, 0.36, shellMask.x + innerWarp);
+        float outerWarp = (shFbm(baseWorld.xz * 0.11 + vec2(-7.1, 3.8)) - 0.5) * 4.4;
+        float outerTaper = 1.0 - smoothstep(${(SHELL_BAND_M - 3.6).toFixed(1)}, ${SHELL_BAND_M.toFixed(1)}, shellMask.x + outerWarp);
+        // Multi-scale FBM meadow clumping creates irregular tall tufts and shorter worn/cut hollows.
+        float patchNoise = clamp(0.42 + 0.72 * shFbm(baseWorld.xz * 0.19 + vec2(12.3, -8.4))
+          + 0.22 * (shNoise(baseWorld.xz * 0.65) - 0.5), 0.18, 1.0);
         float density = clamp(shellMask.y * shellMask.z * innerTaper * outerTaper * patchNoise, 0.0, 1.0);
         float windGust = sin(dot(baseWorld.xz, vec2(0.31, 0.24)) - uTurfTime * 1.9) * 0.65
           + sin(dot(baseWorld.xz, vec2(-0.19, 0.44)) - uTurfTime * 2.7) * 0.35;
-        float sway = hNorm * hNorm * 0.045 * windGust * distFade * density;
-        float lift = hNorm * ${SHELL_MAX_HEIGHT_M.toFixed(3)} * distFade * (0.28 + 0.72 * density);
+        float sway = hNorm * hNorm * 0.048 * windGust * distFade * density;
+        float lift = hNorm * ${SHELL_MAX_HEIGHT_M.toFixed(3)} * distFade * (0.22 + 0.78 * density);
         transformed += normalize(objectNormal) * lift;
         transformed.x += sway;
         transformed.z += sway * 0.62;
@@ -346,6 +411,8 @@ export function buildVergeShellGrass(
         vShellDist = camDist;
         vShellViewVec = cameraPosition - worldPos.xyz;
         vShellDensity = density;
+        vShellEdgeDist = shellMask.x;
+        vShellTan = shellTan;
       `);
 
     shader.fragmentShader = shader.fragmentShader
@@ -355,34 +422,47 @@ export function buildVergeShellGrass(
         uniform float uShellFadeEnd;
         uniform vec3 uTurfTint;
         uniform float uTurfDryness;
+        uniform vec3 uTurfMow;
         ${grassScan ? 'uniform sampler2D uGrassScan;' : ''}
         varying vec2 vShellXZ;
         varying float vShellH;
         varying float vShellDist;
         varying vec3 vShellViewVec;
         varying float vShellDensity;
+        varying float vShellEdgeDist;
+        varying vec2 vShellTan;
+        ${shellNoiseGlsl}
       `)
       .replace('#include <map_fragment>', `#include <map_fragment>
+        // Evaluate mowing derivative before any discard/branch.
+        float shBroad = shFbm(vShellXZ * 0.017 + vec2(3.7, 9.2));
+        float shClump = shFbm(vShellXZ * 0.088 + vec2(-11.4, 5.8));
+        float shTuft = shNoise(vShellXZ * 0.38 + vec2(7.3, -4.1));
+        float shMowWobble = (shClump - 0.5) * 0.20 + (shBroad - 0.5) * 0.16;
+        float shLane = (vShellEdgeDist + shMowWobble * 1.4) / max(uTurfMow.x, 1.0);
+        float shLaneAA = clamp(fwidth(shLane) * 1.35, 0.04, 0.48);
+
         if (vShellDist > uShellFadeEnd || vShellDensity < 0.04) discard;
         // Fade all layers together into the underlying turf. A shared threshold
         // prevents lower layers filling every gap until the last few metres.
         float shellFade = smoothstep(uShellFadeStart, uShellFadeEnd, vShellDist);
         float threshold = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
         if (threshold < shellFade) discard;
-        // High-density rotated dual-scale blade lookup eliminates grid repetition across long straights.
-        vec2 bladeUv = vShellXZ / 0.88;
+        // Dual-scale rotated blade lookup with slight domain warp breaks up grid repetition.
+        vec2 bladeWarp = (vec2(shClump, shTuft) - 0.5) * 0.18;
+        vec2 bladeUv = vShellXZ / 0.88 + bladeWarp;
         vec4 blade = texture2D(uShellTex, bladeUv);
-        vec2 bladeUv2 = vec2(vShellXZ.x * 0.7986 - vShellXZ.y * 0.6018, vShellXZ.x * 0.6018 + vShellXZ.y * 0.7986) / 2.3;
+        vec2 bladeUv2 = vec2(vShellXZ.x * 0.7986 - vShellXZ.y * 0.6018, vShellXZ.x * 0.6018 + vShellXZ.y * 0.7986) / 2.35;
         vec4 bladeMacro = texture2D(uShellTex, bladeUv2);
-        float bladeH = blade.r * 0.82 + bladeMacro.r * 0.18;
-        float cutoff = pow(max(vShellH, 0.001), 1.32);
+        float bladeH = blade.r * 0.78 + bladeMacro.r * 0.22;
+        float cutoff = pow(max(vShellH, 0.001), 1.30);
         // Preserve turf fullness as mipmaps average fine blades together out to the far fade horizon.
         float mipFill = smoothstep(10.0, 80.0, vShellDist) * 0.44;
-        float edgeTrim = (1.0 - vShellDensity) * 0.45;
+        float edgeTrim = (1.0 - vShellDensity) * 0.52;
         if (vShellH > 0.19 && bladeH + mipFill - edgeTrim < cutoff) discard;
-        if (vShellH <= 0.19 && vShellDensity < 0.20) discard;
+        if (vShellH <= 0.19 && vShellDensity < 0.18) discard;
 
-        // Color-match the embankment underneath with rich dark root AO & sunlit olive-emerald tips.
+        // Match scannedGround's multi-scale organic meadow patches & curved mowing bands seamlessly.
         ${grassScan ? `
         vec3 scanCol = texture2D(uGrassScan, vShellXZ / 2.5).rgb;
         vec3 scanMacro = texture2D(uGrassScan, vec2(vShellXZ.x * 0.7986 - vShellXZ.y * 0.6018, vShellXZ.x * 0.6018 + vShellXZ.y * 0.7986) / 9.4).rgb;
@@ -390,15 +470,36 @@ export function buildVergeShellGrass(
         ` : `
         vec3 baseGrass = vec3(0.135, 0.236, 0.027);
         `}
-        float dryMix = clamp(bladeMacro.b * 0.55 + uTurfDryness * 0.40, 0.0, 1.0);
-        vec3 bladeTint = mix(vec3(0.84, 0.96, 0.80), vec3(1.18, 1.08, 0.78), blade.g * 0.62 + dryMix * 0.38);
+        float dryMix = smoothstep(0.36, 0.80, shBroad * 0.55 + shClump * 0.35 + uTurfDryness * 0.42);
+        float cloverMix = smoothstep(0.56, 0.84, shClump * 0.72 + shTuft * 0.28) * (1.0 - dryMix * 0.65);
+        float dampMix = smoothstep(0.18, 0.52, 1.0 - shBroad);
+        vec3 organicTint = mix(vec3(0.76, 0.92, 0.72), vec3(1.26, 1.08, 0.66), dryMix);
+        organicTint = mix(organicTint, vec3(1.10, 1.20, 0.78), cloverMix * 0.55);
+        organicTint = mix(organicTint, vec3(0.70, 0.82, 0.66), dampMix * 0.35);
+
+        vec3 shViewDir = vShellViewVec / max(length(vShellViewVec), 0.0001);
+        float mowWave = sin(shLane * 3.14159265);
+        float mowDir = smoothstep(-shLaneAA, shLaneAA, mowWave) * 2.0 - 1.0;
+        float mowSeam = 1.0 - smoothstep(0.0, 0.14 + shLaneAA, abs(mowWave));
+        vec2 bladeLean = normalize(vShellTan + vec2(0.00001)) * mowDir;
+        float stripeAniso = 0.55 * dot(bladeLean, normalize(shViewDir.xz + vec2(0.00001)))
+          + 0.45 * dot(bladeLean, normalize(uSunDir.xz + vec2(0.00001)));
+        float mowSheen = 0.5 + 0.5 * clamp(mowDir * 0.46 + stripeAniso * 0.68, -1.0, 1.0);
+        float mowAmp = uTurfMow.z * 0.54 * (0.68 + 0.32 * shBroad) * smoothstep(0.14, 0.62, vShellEdgeDist)
+          * (1.0 - smoothstep(160.0, 440.0, vShellDist));
+        vec3 mowTint = mix(vec3(1.0), mix(vec3(0.84, 0.88, 0.79), vec3(1.14, 1.12, 0.94), mowSheen), mowAmp);
+        mowTint *= 1.0 - 0.08 * mowSeam * mowAmp;
+
+        vec3 bladeTint = mix(vec3(0.80, 0.96, 0.76), vec3(1.22, 1.08, 0.72), blade.g * 0.62 + dryMix * 0.38);
         float farMatch = smoothstep(uShellFadeStart * 0.65, uShellFadeEnd, vShellDist);
-        float rootAo = mix(mix(0.26, 1.24, pow(max(vShellH, 0.001), 0.70)), 1.0, farMatch * 0.85);
-        vec3 shellAlbedo = baseGrass * uTurfTint * mix(bladeTint, vec3(1.0), farMatch * 0.6) * rootAo * mix(0.86 + 0.30 * blade.b, 1.0, farMatch * 0.7);
+        float rootAo = mix(mix(0.24, 1.28, pow(max(vShellH, 0.001), 0.72)), 1.0, farMatch * 0.85);
+        float clumpShade = 0.78 + 0.28 * shBroad + 0.16 * (shClump - 0.5);
+        vec3 shellAlbedo = baseGrass * uTurfTint * organicTint * mowTint * clumpShade
+          * mix(bladeTint, vec3(1.0), farMatch * 0.6) * rootAo * mix(0.82 + 0.36 * blade.b, 1.0, farMatch * 0.7);
         diffuseColor.rgb = shellAlbedo;
       `)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-        roughnessFactor = mix(0.92, 0.58, vShellH);
+        roughnessFactor = mix(0.92, 0.56, vShellH);
       `)
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
         vec3 shellViewDir = vShellViewVec / max(length(vShellViewVec), 0.0001);
@@ -423,7 +524,7 @@ export function buildVergeShellGrass(
   shellMesh.instanceMatrix.needsUpdate = true;
   if (sIdx.length > 0) group.add(shellMesh);
 
-  // 2) Continuous overhanging blade fringe hugging the white edge line / kerb
+  // 2) Continuous organic overhanging blade fringe hugging the white edge line / kerb
   const lipGeom = new THREE.BufferGeometry();
   lipGeom.setAttribute('position', new THREE.Float32BufferAttribute(lPos, 3));
   lipGeom.setAttribute('normal', new THREE.Float32BufferAttribute(lNrm, 3));
@@ -438,7 +539,7 @@ export function buildVergeShellGrass(
     metalness: 0.0,
     side: THREE.DoubleSide,
   });
-  lipMat.customProgramCacheKey = () => (grassScan ? 'verge-grass-lip-scan' : 'verge-grass-lip');
+  lipMat.customProgramCacheKey = () => (grassScan ? 'verge-grass-lip-scan-v2' : 'verge-grass-lip-v2');
   filterCarSpecular(lipMat, shader => {
     shader.uniforms.uShellTex = { value: shellTex };
     shader.uniforms.uShellFadeStart = fadeStartUniform;
@@ -478,20 +579,26 @@ export function buildVergeShellGrass(
         varying vec2 vLipXZ;
         varying float vLipDist;
         varying float vLipDense;
+        ${shellNoiseGlsl}
       `)
       .replace('#include <map_fragment>', `#include <map_fragment>
         if (vLipDist > uShellFadeEnd || vLipDense < 0.08) discard;
         vec4 strand = texture2D(uShellTex, vec2(vLipUv.x, 0.35 + vLipUv.y * 0.45));
         float lipFade = 1.0 - smoothstep(uShellFadeStart, uShellFadeEnd, vLipDist);
-        float tipHeight = (0.28 + strand.r * 0.72 * vLipDense) * lipFade;
+        // Organic tuft gaps & varied blade heights eliminate any straight ruler-cut lip.
+        float lipClump = shNoise(vLipXZ * 0.72 + vec2(3.1, -5.4));
+        float lipFine = shNoise(vLipXZ * 2.4 - vec2(1.7, 2.9));
+        float tipHeight = (0.08 + strand.r * (0.45 + 0.55 * lipClump) * (0.72 + 0.28 * lipFine) * vLipDense) * lipFade;
         if (vLipUv.y > tipHeight) discard;
         ${grassScan ? `
         vec3 scanCol = texture2D(uGrassScan, vLipXZ / 2.5).rgb;
         ` : `
         vec3 scanCol = vec3(0.135, 0.236, 0.027);
         `}
-        float ao = mix(0.32, 1.18, vLipUv.y);
-        diffuseColor.rgb = scanCol * uTurfTint * mix(vec3(0.86, 0.96, 0.80), vec3(1.16, 1.08, 0.78), strand.g) * ao;
+        float dryLip = smoothstep(0.45, 0.85, lipClump);
+        vec3 organicLip = mix(vec3(0.84, 0.96, 0.76), vec3(1.22, 1.04, 0.68), dryLip * 0.65 + strand.g * 0.35);
+        float ao = mix(0.28, 1.22, vLipUv.y);
+        diffuseColor.rgb = scanCol * uTurfTint * organicLip * ao;
       `);
     applyAerialPerspective(shader);
   });

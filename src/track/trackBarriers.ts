@@ -9,7 +9,7 @@ import {
   type DebrisPolylinePoint,
   type DebrisRunInput,
 } from './debrisBarrier';
-import type { BarrierSystem, CircuitProfile } from './circuitProfiles';
+import type { BarrierSystem } from './circuitProfiles';
 import type { TrackSpline } from './trackSpline';
 
 type ProfilePoint = readonly [depth: number, height: number, shade: number, v: number];
@@ -80,42 +80,6 @@ const SYSTEM_PROFILE: Record<BarrierSystem, readonly ProfilePoint[]> = {
   tyrewall: TYREWALL_PROFILE,
   wrap: WRAP_PROFILE,
 };
-
-function makeBannerTexture(palette: CircuitProfile['bannerPalette']): THREE.CanvasTexture {
-  const count = Math.max(1, palette.length);
-  const panelW = 512;
-  const h = 96;
-  const canvas = document.createElement('canvas');
-  canvas.width = panelW * count;
-  canvas.height = h;
-  const ctx = canvas.getContext('2d')!;
-  palette.forEach((p, idx) => {
-    const x0 = idx * panelW;
-    ctx.fillStyle = p.bg;
-    ctx.fillRect(x0, 0, panelW, h);
-    ctx.fillStyle = p.stripe;
-    ctx.fillRect(x0, 0, panelW, 12);
-    ctx.fillRect(x0, h - 10, panelW, 10);
-    ctx.beginPath();
-    ctx.moveTo(x0, 12);
-    ctx.lineTo(x0 + 54, 12);
-    ctx.lineTo(x0 + 32, h - 10);
-    ctx.lineTo(x0, h - 10);
-    ctx.fill();
-    ctx.fillStyle = p.fg;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.font = '800 50px "Arial Narrow", Arial, sans-serif';
-    ctx.fillText(p.label, x0 + panelW * 0.52, h * 0.53, panelW - 92);
-  });
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.ClampToEdgeWrapping;
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 16;
-  tex.userData.anisotropic = true;
-  return tex;
-}
 
 function appendQuad(
   pos: number[], uv: number[], col: number[], idx: number[],
@@ -312,9 +276,6 @@ export function buildTrackBarriers(
   const sidewalkBuf = createBuffer();
   const hardWallBuf = createBuffer();
   const embankBuf = createBuffer();
-  const bannerBuf = createBuffer();
-  const bannerSides: (-1 | 1)[] = [];
-  const bannerStations: number[] = [];
   const debrisRuns: DebrisRunInput[] = [];
 
   const postMatrices: THREE.Matrix4[] = [];
@@ -335,10 +296,70 @@ export function buildTrackBarriers(
   const embankTint = new THREE.Color(profile.retaining.style === 'embankment' ? 0x5c694b : profile.retaining.baseColor);
   const paint = new THREE.Color();
 
-  const bannerPanelCount = Math.max(1, profile.bannerPalette.length);
+
+  // Computes clamped angle-bisector miter directions per barrier station with
+  // an inside-corner self-intersection guard so tight corners stay crisp and fold-free.
+  const computeMiterDirs = (stations: BarrierStationPlan[], side: -1 | 1) => {
+    const dirs = new Array<{ x: number; z: number; scale: number; safeDepth: number }>(n);
+    for (let i = 0; i < n; i++) {
+      const prev = stations[(i - 1 + n) % n];
+      const curr = stations[i];
+      const next = stations[(i + 1) % n];
+      const s = samples[i];
+      const rawX = s.right.x * side;
+      const rawZ = s.right.z * side;
+      if (curr.open) {
+        dirs[i] = { x: rawX, z: rawZ, scale: 1, safeDepth: 1 };
+        continue;
+      }
+      const pDx = curr.x - prev.x, pDz = curr.z - prev.z;
+      const nDx = next.x - curr.x, nDz = next.z - curr.z;
+      const pLen = Math.hypot(pDx, pDz);
+      const nLen = Math.hypot(nDx, nDz);
+      const normOf = (dx: number, dz: number, len: number) =>
+        len < 1e-4 ? { x: rawX, z: rawZ } : { x: side * (-dz / len), z: side * (dx / len) };
+      const n0 = !prev.open && pLen >= 1e-4 ? normOf(pDx, pDz, pLen) : normOf(nDx, nDz, nLen);
+      const n1 = !next.open && nLen >= 1e-4 ? normOf(nDx, nDz, nLen) : n0;
+      let mx = n0.x + n1.x;
+      let mz = n0.z + n1.z;
+      const mLen = Math.hypot(mx, mz);
+      if (mLen < 1e-4) {
+        dirs[i] = { x: rawX, z: rawZ, scale: 1, safeDepth: 1 };
+        continue;
+      }
+      mx /= mLen;
+      mz /= mLen;
+      const cosHalf = Math.max(0.625, mx * n1.x + mz * n1.z);
+      dirs[i] = { x: mx, z: mz, scale: Math.min(1.6, 1 / cosHalf), safeDepth: 1 };
+    }
+    // Clamp inside-corner depth scale so the back face never folds backwards on hairpins.
+    const testDepth = 0.86;
+    for (let i = 0; i < n; i++) {
+      const a = stations[i], b = stations[(i + 1) % n];
+      if (a.open || b.open) continue;
+      const dx = b.x - a.x, dz = b.z - a.z;
+      const segLen = Math.hypot(dx, dz);
+      if (segLen < 1e-4) continue;
+      const tx = dx / segLen, tz = dz / segLen;
+      const da = dirs[i], db = dirs[(i + 1) % n];
+      const deltaAlong = (db.x * db.scale - da.x * da.scale) * tx + (db.z * db.scale - da.z * da.scale) * tz;
+      if (segLen + testDepth * deltaAlong < segLen * 0.15) {
+        const safe = Math.max(0.15, (segLen * 0.85) / Math.max(1e-4, -deltaAlong * testDepth));
+        da.safeDepth = Math.min(da.safeDepth, safe);
+        db.safeDepth = Math.min(db.safeDepth, safe);
+      }
+    }
+    return dirs;
+  };
 
   for (const sidePlan of plan.sides) {
     const { side, stations, runs } = sidePlan;
+    const miterDirs = computeMiterDirs(stations, side);
+    const miterXZ = (idx: number, depth: number): [number, number] => {
+      const d = miterDirs[idx % n];
+      const eff = depth * d.scale * d.safeDepth;
+      return [d.x * eff, d.z * eff];
+    };
 
     for (const run of runs) {
       const prof = SYSTEM_PROFILE[run.system];
@@ -350,10 +371,10 @@ export function buildTrackBarriers(
       const isImpact = run.system === 'tecpro' || run.system === 'tyrewall';
 
       if (isImpact) {
-        // Non-shared per-segment vertices keep alternating TecPro & tyre wall colors razor-sharp!
+        // Mitered per-segment vertices keep alternating TecPro & tyre wall colors razor-sharp
+        // while eliminating V-cracks and inside-corner overlaps along tight bends.
         for (let i = run.start; i < run.end; i++) {
           const sa = samples[i % n];
-          const sb = samples[(i + 1) % n];
           const stA = stations[i % n];
           const stB = stations[(i + 1) % n];
           const distA = i >= n ? totalLength : stA.s;
@@ -362,12 +383,14 @@ export function buildTrackBarriers(
           for (let r = 0; r < rows - 1; r++) {
             const [d0, h0, sh0, v0] = prof[r];
             const [d1, h1, sh1, v1] = prof[r + 1];
-            const latA0 = side * d0, latA1 = side * d1;
-            const latB0 = side * d0, latB1 = side * d1;
-            const ax0 = stA.x + sa.right.x * latA0, ay0 = stA.y + h0, az0 = stA.z + sa.right.z * latA0;
-            const bx0 = stB.x + sb.right.x * latB0, by0 = stB.y + h0, bz0 = stB.z + sb.right.z * latB0;
-            const bx1 = stB.x + sb.right.x * latB1, by1 = stB.y + h1, bz1 = stB.z + sb.right.z * latB1;
-            const ax1 = stA.x + sa.right.x * latA1, ay1 = stA.y + h1, az1 = stA.z + sa.right.z * latA1;
+            const [ax0Off, az0Off] = miterXZ(i, d0);
+            const [ax1Off, az1Off] = miterXZ(i, d1);
+            const [bx0Off, bz0Off] = miterXZ(i + 1, d0);
+            const [bx1Off, bz1Off] = miterXZ(i + 1, d1);
+            const ax0 = stA.x + ax0Off, ay0 = stA.y + h0, az0 = stA.z + az0Off;
+            const bx0 = stB.x + bx0Off, by0 = stB.y + h0, bz0 = stB.z + bz0Off;
+            const bx1 = stB.x + bx1Off, by1 = stB.y + h1, bz1 = stB.z + bz1Off;
+            const ax1 = stA.x + ax1Off, ay1 = stA.y + h1, az1 = stA.z + az1Off;
             const sh = (sh0 + sh1) * 0.5;
             if (side < 0) {
               appendQuad(buf.pos, buf.uv, buf.col, buf.idx,
@@ -387,7 +410,8 @@ export function buildTrackBarriers(
           }
           if (run.system === 'tyrewall') {
             const yaw = Math.atan2(sa.tangent.x, sa.tangent.z);
-            obj.position.set(stA.x + sa.right.x * side * 0.46, stA.y + 1.09, stA.z + sa.right.z * side * 0.46);
+            const [txOff, tzOff] = miterXZ(i, 0.46);
+            obj.position.set(stA.x + txOff, stA.y + 1.09, stA.z + tzOff);
             obj.rotation.set(0, yaw, 0);
             obj.scale.set(1, 1, 1);
             obj.updateMatrix();
@@ -409,8 +433,8 @@ export function buildTrackBarriers(
 
           for (let r = 0; r < rows; r++) {
             const [depth, height, shade, vCoord] = prof[r];
-            const lat = side * depth;
-            buf.pos.push(st.x + s.right.x * lat, st.y + height, st.z + s.right.z * lat);
+            const [mxOff, mzOff] = miterXZ(i, depth);
+            buf.pos.push(st.x + mxOff, st.y + height, st.z + mzOff);
             buf.col.push(paint.r * shade, paint.g * shade, paint.b * shade);
             buf.ao.push(Math.min(1, shade));
             buf.uv.push(dist * uvScale, vCoord);
@@ -500,12 +524,11 @@ export function buildTrackBarriers(
       if (!isImpact && run.end === n - 1 && !stations[0].open && runs[0].start === 0 && runs[0].system === run.system &&
           !(isFullDebrisBarrier(stations[n - 1]) && isFullDebrisBarrier(stations[0]))) {
         const st0 = stations[0];
-        const s0 = samples[0];
         const lastBase = buf.pos.length / 3;
         for (let r = 0; r < rows; r++) {
           const [depth, height, shade, vCoord] = prof[r];
-          const lat = side * depth;
-          buf.pos.push(st0.x + s0.right.x * lat, st0.y + height, st0.z + s0.right.z * lat);
+          const [mxOff, mzOff] = miterXZ(0, depth);
+          buf.pos.push(st0.x + mxOff, st0.y + height, st0.z + mzOff);
           buf.col.push(paint.r * shade, paint.g * shade, paint.b * shade);
           buf.ao.push(Math.min(1, shade));
           buf.uv.push(totalLength * uvScale, vCoord);
@@ -649,28 +672,6 @@ export function buildTrackBarriers(
         );
       }
 
-      // 3. Flush trackside sponsor banner ribbon directly behind/on top of non-debris-fence barrier rails
-      // (skip on debris-fence sections so ribbons never Z-fight with the new wire panels, bolts, or windows).
-      // Flip U on side > 0 so text reads strictly left-to-right when viewed from the track!
-      if (a.hasBanner && b.hasBanner && !a.catchFence && !b.catchFence) {
-        const bBot = a.system === 'armco2' ? 0.82 : a.system === 'armco3' ? 0.94 : 1.04;
-        const bTop = bBot + 0.86;
-        const bOff = a.system === 'concrete' ? 0.26 : 0.16;
-        const rawU0 = a.s / 18 / bannerPanelCount;
-        const rawU1 = (a.s + ds) / 18 / bannerPanelCount;
-        const u0 = side > 0 ? -rawU0 : rawU0;
-        const u1 = side > 0 ? -rawU1 : rawU1;
-        appendQuad(
-          bannerBuf.pos, bannerBuf.uv, bannerBuf.col, bannerBuf.idx,
-          a.x + outAx * bOff, a.y + bBot, a.z + outAz * bOff, u0, 0,
-          b.x + outBx * bOff, b.y + bBot, b.z + outBz * bOff, u1, 0,
-          b.x + outBx * bOff, b.y + bTop, b.z + outBz * bOff, u1, 1,
-          a.x + outAx * bOff, a.y + bTop, a.z + outAz * bOff, u0, 1,
-          1, 1, 1,
-        );
-        bannerSides.push(side);
-        bannerStations.push(a.s);
-      }
     }
 
     // 4. Collect contiguous FIA debris barrier / catch-fence runs (wrapping seamlessly across s=0).
@@ -772,7 +773,7 @@ export function buildTrackBarriers(
   const sidewalkMesh = finalizeRibbon(sidewalkBuf, sidewalkMat, 'Trackside sidewalk', false);
   if (sidewalkMesh) group.add(sidewalkMesh);
 
-  const hardWallMesh = finalizeRibbon(hardWallBuf, hardWallMat, 'Retaining walls', false);
+  const hardWallMesh = finalizeRibbon(hardWallBuf, hardWallMat, 'Retaining walls', true);
   if (hardWallMesh) group.add(hardWallMesh);
 
   const embankMesh = finalizeRibbon(embankBuf, embankMat, 'Runoff embankments', false);
@@ -784,27 +785,13 @@ export function buildTrackBarriers(
     while (debrisGroup.children.length > 0) group.add(debrisGroup.children[0]);
   }
 
-  if (bannerBuf.idx.length) {
-    const bannerMat = new THREE.MeshStandardMaterial({
-      map: hasCanvas ? makeBannerTexture(profile.bannerPalette) : null,
-      roughness: 0.78,
-      metalness: 0.0,
-      side: THREE.DoubleSide,
-    });
-    const bannerMesh = finalizeRibbon(bannerBuf, bannerMat, 'Trackside sponsor ribbons', false);
-    if (bannerMesh) {
-      bannerMesh.userData.bannerSides = bannerSides;
-      bannerMesh.userData.bannerStations = bannerStations;
-      group.add(bannerMesh);
-    }
-  }
-
   const steelMat = new THREE.MeshStandardMaterial({ color: 0x7b858d, roughness: 0.75, metalness: 0.55 });
   const boxGeom = new THREE.BoxGeometry(1, 1, 1);
   if (postMatrices.length) {
     const posts = new THREE.InstancedMesh(boxGeom, steelMat, postMatrices.length);
     postMatrices.forEach((m, i) => posts.setMatrixAt(i, m));
     posts.name = 'Armco steel posts';
+    posts.castShadow = true;
     posts.receiveShadow = true;
     posts.computeBoundingSphere();
     group.add(posts);
@@ -817,6 +804,7 @@ export function buildTrackBarriers(
       caps.setColorAt(i, c.setHex(capColors[i]));
     });
     caps.name = 'Barrier end-caps and transitions';
+    caps.castShadow = true;
     caps.receiveShadow = true;
     caps.computeBoundingSphere();
     group.add(caps);
@@ -832,6 +820,7 @@ export function buildTrackBarriers(
       caps.setMatrixAt(i * 2 + 1, extra.matrix);
     });
     caps.name = 'Tyre wall rubber crowns';
+    caps.castShadow = true;
     caps.receiveShadow = true;
     caps.computeBoundingSphere();
     group.add(caps);

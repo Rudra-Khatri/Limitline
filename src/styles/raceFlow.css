@@ -4,16 +4,16 @@
   --game-paper: #edf2f5;
   --glass-radius: 4px;
   --glass-control-radius: 4px;
-  --glass-edge: rgba(210, 226, 248, 0.16);
-  --glass-edge-strong: rgba(226, 238, 255, 0.24);
-  --glass-specular: rgba(255, 255, 255, 0.26);
+  --glass-edge: rgba(255, 255, 255, 0.12);
+  --glass-edge-strong: rgba(255, 255, 255, 0.22);
+  --glass-specular: rgba(255, 255, 255, 0.18);
   grid-template-rows: auto minmax(min-content, 1fr);
   padding: env(safe-area-inset-top) max(var(--game-gutter), env(safe-area-inset-right))
     env(safe-area-inset-bottom) max(var(--game-gutter), env(safe-area-inset-left));
-  color: #f8fbff;
+  color: #f4f6f9;
   background:
-    radial-gradient(ellipse 62% 46% at 82% 0%, rgba(52, 92, 140, 0.42), transparent 68%),
-    linear-gradient(164deg, #1a2432 0%, #0b111c 58%, #101829 100%);
+    radial-gradient(ellipse 68% 48% at 78% -4%, rgba(255, 255, 255, 0.08), transparent 65%),
+    linear-gradient(168deg, #17191f 0%, #0b0c10 56%, #0f1116 100%);
 }
 
 .game-masthead, .game-home {
@@ -117,8 +117,8 @@
   height: 43px;
   clip-path: polygon(0 0, 100% 0, 100% 72%, 78% 100%, 0 100%);
   background: var(--interface-accent);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.62);
-  color: #14220f;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.34);
+  color: #ffffff;
   font: 750 22px var(--font-sans);
   transition: transform 140ms cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -166,22 +166,22 @@
   color: #111b2a;
 }
 .game-quick-sessions #m-drive {
-  background: linear-gradient(176deg, #d4fc8a 0%, #c8f56d 100%);
-  border-color: rgba(232, 255, 186, 0.50);
+  background: linear-gradient(176deg, #e8323a 0%, #be1d24 100%);
+  border-color: rgba(255, 160, 164, 0.38);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.66),
-    inset 0 -1px 0 rgba(88, 128, 22, 0.24);
-  color: #121e0b;
+    inset 0 1px 0 rgba(255, 255, 255, 0.3),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.35);
+  color: #ffffff;
 }
 .game-quick-sessions #m-timetrial {
-  background: linear-gradient(176deg, #ebf3fd 0%, #dce8f8 100%);
+  background: linear-gradient(176deg, #f1f3f7 0%, #d8dee8 100%);
   border-color: rgba(255, 255, 255, 0.62);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.88),
-    inset 0 -1px 0 rgba(96, 124, 162, 0.20);
-  color: #101b2c;
+    inset 0 -1px 0 rgba(30, 36, 46, 0.22);
+  color: #0e1116;
 }
-.game-quick-sessions #m-drive:is(:hover, .gp-focus) { border-color: #f3ffcf; }
+.game-quick-sessions #m-drive:is(:hover, .gp-focus) { border-color: #ffffff; }
 .game-quick-sessions #m-timetrial:is(:hover, .gp-focus) { border-color: var(--interface-accent); }
 .game-quick-sessions .game-tile strong { font-size: clamp(23px, 2.85vw, 43px); }
 .game-programmes .game-tile {
@@ -199,11 +199,11 @@
     url('/assets/menu/race-weekend.webp') 50% 43% / cover, #3c2c33;
 }
 .game-multiplayer {
-  border-color: rgba(176, 200, 255, 0.30);
-  box-shadow: inset 0 -1px 0 rgba(12, 22, 74, 0.34);
+  border-color: rgba(255, 255, 255, 0.16);
+  box-shadow: inset 0 -1px 0 rgba(0, 0, 0, 0.45);
   background:
-    linear-gradient(90deg, transparent 4%, rgba(255, 255, 255, 0.58) 28%, rgba(206, 224, 255, 0.28) 68%, transparent 96%) top / 100% 1px no-repeat,
-    linear-gradient(135deg, #4362e6, #2842ae 67%, #1c2f86);
+    linear-gradient(90deg, transparent 4%, rgba(255, 255, 255, 0.28) 28%, rgba(255, 255, 255, 0.12) 68%, transparent 96%) top / 100% 1px no-repeat,
+    linear-gradient(135deg, #272d3a, #171a22 65%, #111319);
 }
 .game-multiplayer::before {
   content: '';
@@ -275,6 +275,10 @@
   width: 100%;
   height: auto;
   filter: drop-shadow(0 10px 8px #253c5330);
+  transition: opacity 140ms ease;
+}
+.game-car-portrait img[data-portrait-pending] {
+  opacity: 0;
 }
 .game-car-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .game-car-actions .btn {
@@ -323,8 +327,8 @@
   overflow-x: hidden;
   overscroll-behavior: contain;
   backdrop-filter: none;
-  background: radial-gradient(ellipse at 67% 11%, #273c49, #101e2a 53%, #0a131c 100%);
-  color: #f4f7fa;
+  background: radial-gradient(ellipse at 67% 11%, #1f232c, #0f1116 53%, #08090c 100%);
+  color: #f4f6f9;
 }
 .race-shell {
   width: min(1500px, 100%);
@@ -347,7 +351,7 @@
 .race-meta { color: #afbbc9; font: 600 11px/1.45 var(--font-mono); text-transform: uppercase; letter-spacing: 0.055em; }
 .race-progress { display: flex; gap: clamp(5px, 2vw, 28px); align-items: center; }
 .race-progress span { border-bottom: 2px solid #a9bdce25; padding: 9px 7px; color: #afbbc9; font-size: 12px; }
-.race-progress [aria-current] { border-color: var(--interface-accent); color: #e7ffbc; }
+.race-progress [aria-current] { border-color: var(--interface-accent); color: #ffffff; }
 .race-body {
   flex: 1;
   display: grid;
@@ -483,7 +487,7 @@
   padding: 7px 12px;
   font: 650 12px var(--font-sans);
 }
-.race-chips button[aria-pressed="true"] { color: #121c0b; background: #c8fb68; border-color: #c8fb68; }
+.race-chips button[aria-pressed="true"] { color: #ffffff; background: #e02830; border-color: #e02830; }
 .car-deck {
   display: grid;
   grid-auto-flow: column;
@@ -506,9 +510,9 @@
 }
 .car-tile:hover, .circuit-tile:hover { border-color: #a9bdce97; }
 .car-tile[aria-pressed="true"], .circuit-tile[aria-pressed="true"] {
-  border-color: #c8fb68;
-  box-shadow: inset 0 -3px #c8fb68;
-  background-color: #263546;
+  border-color: #e02830;
+  box-shadow: inset 0 -3px #e02830;
+  background-color: #232730;
 }
 .car-tile { scroll-snap-align: start; }
 .car-tile img { display: block; width: 100%; height: clamp(48px, 7vw, 90px); object-fit: contain; }
@@ -533,8 +537,8 @@
   padding: clamp(18px, 3vw, 42px);
 }
 .mode-choice strong { font-size: clamp(36px, 6vw, 84px); }
-.mode-choice b { position: absolute; bottom: 24px; right: 24px; color: #c8fb68; }
-.mode-choice:hover { border-color: #c8fb68; }
+.mode-choice b { position: absolute; bottom: 24px; right: 24px; color: #e02830; }
+.mode-choice:hover { border-color: #e02830; }
 .race-join, .race-options { display: grid; gap: 16px; align-content: center; }
 .race-join { width: min(460px, 100%); margin-inline: auto; }
 .race-join input, .race-options :is(input:not([type=range]), select) { min-width: 0; min-height: 37px; width: 100%; user-select: text; }
@@ -616,6 +620,7 @@
   .game-tile::before,
   .game-tile::after,
   .game-tile-arrow,
+  .game-car-portrait img,
   .game-car-actions .btn {
     transition: none;
   }

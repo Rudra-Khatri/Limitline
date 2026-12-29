@@ -28,18 +28,18 @@ export function buildGrandstandKit(covered: boolean): THREE.Group {
     add(geometry.applyQuaternion(turn).translate(center.x, center.y, center.z), color);
   };
 
-  const width = 25, rows = 10, tread = 0.89, rise = 0.46;
-  const front = 5.1, back = front - rows * tread;
-  box(width, 0.30, 10.7, 0, 0.13, 0.32, concrete);
+  const width = 25, rows = 14, tread = 0.92, rise = 0.52;
+  const front = 6.4, back = front - rows * tread;
+  box(width, 0.34, 15.2, 0, 0.15, -0.1, concrete);
   for (const x of [-11.7, -4.3, 4.3, 11.7]) {
-    box(0.42, 4.45, 0.42, x, 2.45, back - 0.26, steel);
-    beam([x, 0.38, front - 0.51], [x, 4.95, back - 0.24], 0.25, steel);
-    beam([x, 0.39, back - 0.26], [x, 3.85, back + 2.2], 0.13, steel);
+    box(0.46, 6.9, 0.46, x, 3.65, back - 0.28, steel);
+    beam([x, 0.42, front - 0.51], [x, 7.65, back - 0.26], 0.28, steel);
+    beam([x, 0.42, back - 0.28], [x, 6.1, back + 2.8], 0.16, steel);
   }
   for (let row = 0; row < rows; row++) {
-    const y = 0.62 + row * rise, z = front - (row + 0.5) * tread;
-    box(width - 0.08, 0.17, tread + 0.012, 0, y - 0.09, z, row % 2 ? concrete : 0xb8bbba);
-    box(width - 0.10, rise - 0.17, 0.10, 0, y - rise * 0.53, z + tread / 2 - 0.04, concrete);
+    const y = 0.64 + row * rise, z = front - (row + 0.5) * tread;
+    box(width - 0.08, 0.18, tread + 0.012, 0, y - 0.09, z, row % 2 ? concrete : 0xb8bbba);
+    box(width - 0.10, rise - 0.18, 0.10, 0, y - rise * 0.53, z + tread / 2 - 0.04, concrete);
     for (const x of [-8.0, 0, 8.0]) {
       box(1.18, rise * 0.52, tread * 0.47, x, y + rise * 0.25, z - tread * 0.25, 0x818b91);
       box(1.12, 0.025, 0.078, x, y + 0.022, z + tread * 0.40, 0xc8b779);
@@ -55,40 +55,40 @@ export function buildGrandstandKit(covered: boolean): THREE.Group {
       }
     }
   }
-  const top = 0.62 + (rows - 1) * rise;
-  box(width, 0.20, 1.24, 0, top - 0.06, back - 0.60, concrete);
-  for (const z of [front + 0.02, back - 1.10]) {
-    const floor = z > 0 ? 0.60 : top;
-    for (let x = -12.25; x < 12.3; x += 1.53) box(0.050, 0.96, 0.05, x, floor + 0.47, z, rail);
-    for (const y of [0.45, 0.94]) box(24.6, 0.055, 0.054, 0, floor + y, z, steel);
+  const top = 0.64 + (rows - 1) * rise;
+  box(width, 0.22, 1.32, 0, top - 0.06, back - 0.64, concrete);
+  for (const z of [front + 0.02, back - 1.18]) {
+    const floor = z > 0 ? 0.62 : top;
+    for (let x = -12.25; x < 12.3; x += 1.53) box(0.050, 1.05, 0.05, x, floor + 0.52, z, rail);
+    for (const y of [0.48, 1.02]) box(24.6, 0.055, 0.054, 0, floor + y, z, steel);
   }
   for (const x of [-12.42, 12.42]) {
-    beam([x, 1.52, front], [x, top + 1, back - 0.96], 0.045, steel);
-    for (let row = 0; row < rows; row += 2) box(0.048, 0.98, 0.05, x, 1.09 + rise * row, front - tread * (row + 0.5), rail);
+    beam([x, 1.52, front], [x, top + 1.08, back - 0.98], 0.048, steel);
+    for (let row = 0; row < rows; row += 2) box(0.048, 1.05, 0.05, x, 1.12 + rise * row, front - tread * (row + 0.5), rail);
   }
 
   if (covered) {
-    const profile = [[back - 1.02, 7.52], [back + 0.82, 8.36], [0.44, 8.65], [3.98, 8.20], [6.22, 7.62]];
+    const profile = [[back - 1.12, 11.4], [back + 1.2, 12.6], [0.2, 13.05], [4.6, 12.45], [7.8, 11.6]];
     for (const x of [-11.8, -4.0, 4.0, 11.8]) {
-      beam([x, top, back - 0.58], [x, 8.03, back - 0.55], 0.31, steel);
-      beam([x, top + 0.29, back - 0.57], [x, 8.40, 1.66], 0.18, steel);
+      beam([x, top, back - 0.60], [x, 12.0, back - 0.56], 0.38, steel);
+      beam([x, top + 0.35, back - 0.59], [x, 12.75, 1.8], 0.22, steel);
       for (let i = 1; i < profile.length; i++) {
         const [az, ay] = profile[i - 1], [bz, by] = profile[i];
-        beam([x, ay - 0.24, az], [x, by - 0.24, bz], 0.135, steel);
+        beam([x, ay - 0.28, az], [x, by - 0.28, bz], 0.16, steel);
       }
     }
     for (let i = 1; i < profile.length; i++) {
       const [az, ay] = profile[i - 1], [bz, by] = profile[i];
       const length = Math.hypot(bz - az, by - ay), angle = -Math.atan2(by - ay, bz - az);
-      const panel = new THREE.BoxGeometry(width + 0.56, 0.16, length + 0.025).rotateX(angle)
+      const panel = new THREE.BoxGeometry(width + 0.6, 0.20, length + 0.03).rotateX(angle)
         .translate(0, (ay + by) / 2, (az + bz) / 2);
       add(panel, i % 2 ? roof : 0xcbd4d6);
       for (let x = -12.30; x < 12.50; x += 1.14) {
-        beam([x, ay + 0.095, az], [x, by + 0.095, bz], 0.035, 0x8599a3);
+        beam([x, ay + 0.11, az], [x, by + 0.11, bz], 0.04, 0x8599a3);
       }
     }
-    box(width + 0.56, 0.36, 0.20, 0, 7.54, 6.24, steel);
-    box(width + 0.55, 0.10, 0.04, 0, 7.58, 6.35, 0xc2a45d);
+    box(width + 0.6, 0.44, 0.24, 0, 11.5, 7.82, steel);
+    box(width + 0.58, 0.12, 0.04, 0, 11.54, 7.95, 0xc2a45d);
   }
   const merged = mergeGeometries(pieces)!;
   pieces.forEach(piece => piece.dispose());
@@ -103,8 +103,8 @@ export function buildGrandstandKit(covered: boolean): THREE.Group {
     const z = pos.getZ(i);
     const ny = nor ? nor.getY(i) : 1;
     const baseAo = 0.72 + 0.28 * THREE.MathUtils.smoothstep(y, 0.0, 1.4);
-    const roofAo = covered && y < 7.2 && z < 5.6
-      ? 0.64 + 0.36 * THREE.MathUtils.smoothstep(z, back - 0.6, 5.6) * (0.45 + 0.55 * THREE.MathUtils.smoothstep(y, 4.5, 0.5))
+    const roofAo = covered && y < 11.0 && z < 7.2
+      ? 0.64 + 0.36 * THREE.MathUtils.smoothstep(z, back - 0.6, 7.2) * (0.45 + 0.55 * THREE.MathUtils.smoothstep(y, 6.8, 0.5))
       : 1.0;
     const downwardAo = ny < -0.2 ? 0.80 : 1.0;
     const ao = THREE.MathUtils.clamp(baseAo * roofAo * downwardAo, 0.42, 1.0);

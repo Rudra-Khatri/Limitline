@@ -1,3 +1,4 @@
+import { inferBrakingZones } from './roadWear';
 import { getBarrierPosition, isBarrierOpening } from './trackWalls';
 import { getFacadeTexture } from './barrierTextures';
 import { createWaterMaterial } from './circuitEnvironment';
@@ -142,7 +143,7 @@ function buildStand(
   const seats = STAND_SEATS[model.venue] ?? STAND_SEATS['red-bull-ring'];
   const sections = Math.ceil(length / 5.6);
   const bayWidth = (length - 0.2) / sections;
-  const rows = Math.round(THREE.MathUtils.clamp((localBounds.max.y - localBounds.min.y) / 1.55, 6, 15));
+  const rows = Math.round(THREE.MathUtils.clamp((localBounds.max.y - localBounds.min.y) / 1.45, 8, 20));
 
   const soil = (u: number, v: number) => {
     const p = place(u, v, 0);
@@ -152,8 +153,8 @@ function buildStand(
     const u = localBounds.min.x + 0.1 + i * bayWidth;
     return footprintSections(outline, u).filter(([back, front]) => front - back > 1.4).map(([back, front]) => {
       front -= 0.18;
-      back = Math.max(back + 0.18, front - 23);
-      const rise = THREE.MathUtils.clamp((soil(u, back) - soil(u, front)) / rows + 0.22, 0.44, 0.89);
+      back = Math.max(back + 0.18, front - 31);
+      const rise = THREE.MathUtils.clamp((soil(u, back) - soil(u, front)) / rows + 0.28, 0.52, 0.96);
       let floor = soil(u, front) + 0.57;
       let low = floor;
       for (let row = 0; row <= rows; row++) {
@@ -256,10 +257,10 @@ function buildStand(
       }
       if (!covered) continue;
 
-      const roofA = rearA + 4.3;
-      const roofB = rearB + 4.3;
-      const fasciaA = roofA + 0.55;
-      const fasciaB = roofB + 0.55;
+      const roofA = rearA + 6.2;
+      const roofB = rearB + 6.2;
+      const fasciaA = roofA + 0.78;
+      const fasciaB = roofB + 0.78;
       const canopyA = a.front + 0.17, canopyB = b.front + 0.17;
       const endA = a.back - 0.45, endB = b.back - 0.45;
       const frontA = place(a.u, canopyA, fasciaA), frontB = place(b.u, canopyB, fasciaB);
@@ -317,14 +318,14 @@ export interface VenueSceneryItem {
   modules?: { asset: string; count: number; scale: number; board?: boolean };
 }
 
-export function venueSceneryItems(track: TrackSpline, profile: CircuitLandscapeProfile): VenueSceneryItem[] {
+export function venueSceneryItems(track: TrackSpline, profile: CircuitLandscapeProfile, standsOnly = false): VenueSceneryItem[] {
   const items: VenueSceneryItem[] = [];
   const addStand = (id: string, plot: Plot, name: string, covered: boolean, roofColor?: number) => {
     const size = new THREE.Box2().setFromPoints(plot.outline).getSize(new THREE.Vector2());
     const model = stands[profile.id as keyof typeof stands];
     if (model && (id.startsWith('straight-stand') || name.startsWith('Spielberg'))) {
       const count = Math.max(1, Math.round(size.x / (model.width + 0.45)));
-      const scale = Math.min(1, (size.x - count*0.45)/(count*model.width));
+      const scale = Math.min(1.22, (size.x - count*0.45)/(count*model.width));
       const width = count*(model.width*scale+0.45), depth = model.depth*scale + 0.45;
       // The original mapped polygons include access paths. Search outwards
       // for a clear rectangular seating deck, preserving the original heading.
@@ -391,7 +392,7 @@ export function venueSceneryItems(track: TrackSpline, profile: CircuitLandscapeP
 
   }
 
-  if (profile.id === 'albert-park') {
+  if (!standsOnly && profile.id === 'albert-park') {
     const random = foliageRandom(4296);
     const skyline: BuildingSite[] = [];
     for (let i = 0; i < 43; i++) {
@@ -417,6 +418,7 @@ export function venueSceneryItems(track: TrackSpline, profile: CircuitLandscapeP
   const sites = footprints.map(footprint);
   const garages = pitBuildingSites(track);
   for (const facility of placeVenueFacilities(track, profile, (x, z) => sites.some(site => contains(site, x, z)), garages)) {
+    if (standsOnly && facility.kind !== 'grandstand') continue;
     const { x, z, yaw, width, depth } = facility;
     const covered = facility.kind === 'grandstand' && profile.id === 'buddh';
     items.push({ ...facility, facility, covered, roofColor: covered ? 0x9b643f : undefined,
@@ -446,32 +448,20 @@ export function venueSceneryItems(track: TrackSpline, profile: CircuitLandscapeP
     }
   };
   const kit = districts[profile.id];
-  if (kit) {
+  if (kit && !standsOnly) {
     profile.brakingPoints.forEach((s,i)=>{
       const side=track.getSampleAtS(s+95).curvature<0?1:-1;
-      for (const distance of [200,150,100,50]) sign('Brake_'+distance,s-distance,side,i+'-'+distance);
+      for (const distance of [200,150,100,50]) {
+        if (distance === 200 && !longBrakingZone(track, profile.brakingPoints, s)) continue;
+        sign('Brake_'+distance,s-distance,side,i+'-'+distance);
+      }
     });
     [0,...track.sectorSplits].forEach((s,i)=>sign('Sector_'+(i+1),s,-1,'sector-'+i));
-  }
-  if (profile.id === 'district-04') {
-    // Beau Rivage runs above the harbour chicane. The regular road corridor
-    // stops at the rail and misses the sidewalk and flared masonry below it.
-    // Include one terrain cell for the steep bank at the foot of the wall.
-    const width = 0.50 + getCircuitProfile(profile.id).sidewalk.widthM + 2.4 + 12;
-    const edge = (s: typeof track.samples[number]) => [s.rightBarrier, s.rightBarrier + width].map(d => ({
-      x: s.pos.x + s.right.x * d, z: s.pos.z + s.right.z * d,
-    }));
-    for (let i = 1; i < track.samples.length; i++) {
-      const sample = track.samples[i];
-      if (sample.s < 240 || sample.s > 850) continue;
-      reserved.push(buildingSite('beau-rivage-wall', 'Beau Rivage retaining wall',
-        [...edge(track.samples[i - 1]), ...edge(sample)], { x: 0, z: 0, yaw: 0, lift: 0 }));
-    }
   }
   // Reserve the entire cantilever and seating deck before fitting smaller
   // modules. Use the existing merged terraces and instanced steelwork.
   const terrace = (key: string, station: number, side: number, width: number) => {
-    const depth = 20;
+    const depth = 28;
     for (const shift of [0, -45, 45, -90, 90]) {
       const s = station + shift;
       const sample = track.getSampleAtS(s);
@@ -491,8 +481,11 @@ export function venueSceneryItems(track: TrackSpline, profile: CircuitLandscapeP
     }
     return false;
   };
-  const install = (asset:string, station:number, side:number, key:string, setback=3) => {
-    const {name,width,depth} = circuitCatalog[asset];
+  const install = (asset:string, station:number, side:number, key:string, setback=3, scale=1) => {
+    const raw = circuitCatalog[asset];
+    const name = raw.name;
+    const width = raw.width * scale;
+    const depth = raw.depth * scale;
     const id = 'kit-'+key;
     for (const shift of [0,16,-16,35,-35,65,-65,100,-100,140,-140,185,-185]) {
       const s = station+shift;
@@ -503,12 +496,36 @@ export function venueSceneryItems(track: TrackSpline, profile: CircuitLandscapeP
       if (corridorBlocker(track,site) || reserved.some(other=>buildingsOverlap(site,other)) ||
           sites.some(other=>contains(other,t.x,t.z) || site.outline.some(p=>contains(other,p.x,p.z)))) continue;
       const {x,z} = t, yaw = t.yaw*Math.PI/180;
-      items.push({id,name,width,depth,x,z,yaw,modules:{asset,count:1,scale:1},
+      items.push({id,name,width,depth,x,z,yaw,modules:{asset,count:1,scale},
         plot:{x,z,yaw,outline:rectangle(width,depth)}});
       reserved.push(site);
       return;
     }
   };
+  if (kit) {
+    if (profile.region) terrace('main', -96, -1, 164);
+    let standsPlaced = 0;
+    for (const [i, s] of profile.brakingPoints.entries()) {
+      if (standsPlaced === 3) break;
+      const side = track.getSampleAtS(s + 60).curvature < 0 ? 1 : -1;
+      if (terrace(String(i), s - 50, side, 108)) standsPlaced++;
+    }
+  }
+  // In the racing scene skip placement probes and reservations for unused
+  // props entirely. The full catalogue remains available to asset tools.
+  if (standsOnly) {
+    if (kit) {
+      for (const [i,s] of profile.brakingPoints.entries()) {
+        if (!items.some(item => item.id === 'terrace-' + i))
+          install(kit.SectorStand,s-35,track.getSampleAtS(s).curvature<0?1:-1,'stand-'+i,7);
+      }
+      if (profile.region && !items.some(item => item.id === 'terrace-main')) {
+        const step=circuitCatalog[kit.SectorStand].width+1.5;
+        for(let i=0;i<9;i++) install(kit.SectorStand,-190+i*step,-1,'main-'+i,6);
+      }
+    }
+    return items;
+  }
   if (profile.id==='district-05') install('Suzuka_Wheel',-440,-1,'wheel',30);
   if (profile.id==='district-06') install('Austin_Ribbon',4260,1,'tower',22);
   if (profile.id==='district-07') install('Silverstone_Wing',-90,1,'wing',29);
@@ -518,24 +535,17 @@ export function venueSceneryItems(track: TrackSpline, profile: CircuitLandscapeP
   if (profile.id === 'albert-park') install('Melbourne_Club', 4800, -1, 'club', 6);
   if (kit) {
     if (landmark) install(landmark,profile.id==='buddh'?320:profile.id==='albert-park'?3150:2150,-1,'landmark',12);
-    install('RaceControl',65,1,'control',6);
-    install('TimingPylon',-45,-1,'timing');
-    if (!items.some(item=>item.id==='kit-timing')) install('TimingPylon',170,1,'timing',5);
+    install('RaceControl',65,1,'control',6,1.25);
+    install('TimingPylon',-45,-1,'timing',3,1.28);
+    if (!items.some(item=>item.id==='kit-timing')) install('TimingPylon',170,1,'timing',5,1.28);
     for (const [i,asset] of ['PaddockTent','Generator','Container','PaddockTent','Medical'].entries())
-      install(asset,-180+i*31,1,'paddock-'+i,17);
-    if (profile.region) terrace('main', -96, -1, 132);
-    let standsPlaced = 0;
-    for (const [i, s] of profile.brakingPoints.entries()) {
-      if (standsPlaced === 3) break;
-      const side = track.getSampleAtS(s + 60).curvature < 0 ? 1 : -1;
-      if (terrace(String(i), s - 50, side, 84)) standsPlaced++;
-    }
+      install(asset,-180+i*31,1,'paddock-'+i,17,asset==='PaddockTent'||asset==='Medical'?1.2:1);
     for (let i=0;i<16;i++) {
       const s=track.totalLength*(i+0.56)/16, side=i%2?1:-1;
-      install('MarshalPost',s,side,'marshal-'+i);
-      install(profile.id==='albert-park'?'StreetLamp':'Floodlights',s+52,-side,'light-'+i);
-      if (i%2===0) install('CameraTower',s-37,-side,'camera-'+i);
-      if (i%4===1) install('VideoWall',s+78,side,'screen-'+i,6);
+      install('MarshalPost',s,side,'marshal-'+i,3,1.15);
+      install(profile.id==='albert-park'?'StreetLamp':'Floodlights',s+52,-side,'light-'+i,3,1.22);
+      if (i%2===0) install('CameraTower',s-37,-side,'camera-'+i,3,1.2);
+      if (i%4===1) install('VideoWall',s+78,side,'screen-'+i,6,1.28);
       if (i%3===0) install(['Recovery','Fire','Medical'][i/3%3],s+14,side,'response-'+i,6);
     }
   }
@@ -568,7 +578,7 @@ export function venueSceneryItems(track: TrackSpline, profile: CircuitLandscapeP
   // The source footprints are rotated rectangles around mapped buildings.
   // Give pit works and detailed venue architecture priority over the background,
   // while keeping dense street-circuit apartment walls intact.
-  const denseStreet = ['district-04','district-12','district-14','district-17','district-18','district-19'].includes(profile.id);
+  const denseStreet = ['district-12','district-14','district-17','district-18','district-19'].includes(profile.id);
   const padW = denseStreet ? 1.0 : 1.12;
   const padD = denseStreet ? 1.0 : 1.09;
   const solidReserved = denseStreet
@@ -583,9 +593,7 @@ export function venueSceneryItems(track: TrackSpline, profile: CircuitLandscapeP
     if(corridorBlocker(track,site) || solidReserved.some(other=>buildingsOverlap(site,other))) continue;
     reserved.push(site);
     if (denseStreet) solidReserved.push(site);
-    const shades=profile.id==='district-04'
-      ? [0xe8d0b5, 0xd4a482, 0xeee5d8, 0xcf9174, 0xead8be, 0xdab894]
-      : [0x9ca2a1, 0xb8b6ac, 0x85919a, 0x697c87, 0xc9c9bd];
+    const shades=[0x9ca2a1, 0xb8b6ac, 0x85919a, 0x697c87, 0xc9c9bd];
     items.push({id,name,x,z,width,depth,yaw,tower:{height,shade:shades[i%shades.length]}});
   }
   return items;
@@ -624,27 +632,9 @@ export function originalSceneryTransform(item: VenueSceneryItem): SceneryTransfo
 
 export function buildMappedTrackside(track: TrackSpline, terrain: ValleyTerrain, profile: CircuitLandscapeProfile,
   edits?: Record<string, SceneryTransform | null>, editable = false, blocked?: ReadonlyMap<string, unknown>,
-  items = venueSceneryItems(track, profile)) {
+  items = venueSceneryItems(track, profile, !editable)) {
   const group = new THREE.Group();
   group.name = `${profile.name} buildings and grandstands`;
-  if (profile.id === 'buddh' && !edits) {
-    const bridge = modelRow('Buddh_FanBridge', 1, 1);
-    if (bridge) {
-      const {pos,tangent} = track.getInterpolatedAtS(1150);
-      bridge.name = 'Buddh fan bridge';
-      bridge.position.set(pos.x, pos.y + 0.2, pos.z);
-      bridge.rotation.y = Math.atan2(-tangent.x, -tangent.z);
-      // The back straight has 21.5 m to each rail. Span the entire runoff.
-      bridge.scale.set(1.82, 1.08, 1);
-      for (const side of [-1,1]) {
-        const footing = new THREE.Mesh(new THREE.BoxGeometry(4.25, 5, 6.9),
-          new THREE.MeshStandardMaterial({ color: 0x83868a, roughness: 0.90, metalness: 0.0 }));
-        footing.position.set(side*14.98,-2.49,0);
-        bridge.add(footing);
-      }
-      group.add(bridge);
-    }
-  }
   if (profile.id === 'red-bull-ring') group.add(alpineHorizon());
   const batch = createBoxBatches('Venue fixtures');
   const footprints: ReturnType<typeof footprint>[] = [];
@@ -848,20 +838,9 @@ export function buildMappedTrackside(track: TrackSpline, terrain: ValleyTerrain,
       ? createWaterMaterial(circuitProfile.water)
       : new THREE.MeshStandardMaterial({ color: 0x2b6878, roughness: 0.25, metalness: 0.35 });
     const lake = new THREE.Mesh(new THREE.ShapeGeometry(shore), waterMat);
-    const harbour=profile.id==='district-04';
-    lake.name = harbour ? 'Port Hercule' : 'Albert Park Lake';
+    lake.name = 'Albert Park Lake';
     lake.rotation.x = -Math.PI / 2;
-    lake.position.y = harbour ? -2.7 : -5.8;
-    if(harbour) {
-      for (const [x,z,yaw] of [[144,-142,1.28],[170,-142,1.28],[196,-142,1.28],[275,-196,1.33],
-        [302,-196,1.33],[329,-196,1.33],[159,60,0.24],[164,81,0.24]]) {
-        const boat=modelRow('Monaco_Yacht',1,1);
-        if(!boat) continue;
-        boat.position.set(x,lake.position.y-0.7,z);
-        boat.rotation.y=yaw;
-        group.add(boat);
-      }
-    }
+    lake.position.y = -5.8;
     lake.receiveShadow = true;
     terrain.group.add(lake);
   }
@@ -879,23 +858,30 @@ export function buildMappedTrackside(track: TrackSpline, terrain: ValleyTerrain,
 
 // Where a freestanding board would intersect the driving or pit corridor,
 // put a smaller face on the inside of the fence at the same lap station.
+function longBrakingZone(track: TrackSpline, stations: readonly number[], at: number) {
+  return Math.abs(track.getSampleAtS(at - 200).curvature) <= 0.003 &&
+    !stations.some(other => other !== at && (at - other + track.totalLength) % track.totalLength < 260);
+}
+
 export function buildBrakingBoards(track: TrackSpline, terrain: Pick<ValleyTerrain, 'heightAt'>,
   venue?: CircuitLandscapeProfile, present?: ReadonlySet<string>): THREE.Group {
   const group = new THREE.Group();
   group.name = 'Braking distance boards';
-  const stations = venue?.brakingPoints ?? [242, 2255, 2926, 3688, 4372, 4807, 6578];
+  const stations = venue?.brakingPoints ?? inferBrakingZones(track);
   const transform = new THREE.Object3D();
   const posts: THREE.Matrix4[] = [];
-  for (const distance of [150, 100, 50]) {
+  for (const distance of [200, 150, 100, 50]) {
     const faces: THREE.Matrix4[] = [];
     stations.forEach((brakePoint, index) => {
       if (present?.has('kit-sign-' + index + '-' + distance)) return;
       const s = brakePoint - distance;
+      if (distance === 200 && !longBrakingZone(track, stations, brakePoint)) return;
       const { pos, right, tangent, sample } = track.getInterpolatedAtS(s);
       let side = track.getSampleAtS(brakePoint + 95).curvature < 0 ? 1 : -1;
       if (isBarrierOpening(track, side, getBarrierPosition(sample, side), sample.s)) side *= -1;
+      if (isBarrierOpening(track, side, getBarrierPosition(sample, side), sample.s)) return;
       const barrier = side < 0 ? sample.leftBarrier : sample.rightBarrier;
-      const offset = venue ? barrier - side * .58 : side * (sample.halfWidth + 2.3);
+      const offset = barrier - side * .58;
       const x = pos.x + right.x * offset, z = pos.z + right.z * offset;
       const y = venue ? getBarrierPosition(sample, side).y + 2.55 :
         Math.max(terrain.heightAt(x,z), track.queryVisualGround(x,z,sample.s).groundY) + 1.51;

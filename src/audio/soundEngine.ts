@@ -862,7 +862,8 @@ export class SoundEngine {
     tune(this.treadPulse.source.playbackRate, clamp(acoustics.treadFrequency * player.pitch, 1, 80), now);
     tune(this.treadPulse.gain.gain, acoustics.treadPulse * 0.15, now);
     tune(this.kerb.gain.gain, acoustics.kerb * (this.samples.hasRumble ? .18 : .52), now, 0.022);
-    tune(this.kerbPulse.source.playbackRate, clamp(car.speedMs / 0.43, 7, 150), now);
+    const rib = car.wheels.find(w => w.grounded && w.kerbSpacingM)?.kerbSpacingM;
+    tune(this.kerbPulse.source.playbackRate, clamp(car.speedMs / (rib ?? 1.1), 3, 120), now);
     tune(this.gravel.gain.gain, acoustics.gravel * 0.39, now, 0.026);
     tune(this.gravel.filter.frequency, 440 + speed * 1070, now);
     tune(this.grass.gain.gain, acoustics.grass * 0.29, now, 0.032);

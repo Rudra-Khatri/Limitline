@@ -294,7 +294,9 @@ export function createValleySky(radius: number) {
           float moon = smoothstep(0.99990, 0.99997, aim);
           sky += (vec3(moon * 2.6) + vec3(0.10, 0.16, 0.28) * halo * halo * 0.65) * (1.0 - overcast);
         }
-        gl_FragColor = vec4(sky, 1.0);
+        // Opaque sky tag for light shafts in the floating-point scene buffer.
+        // Fixed-point canvas output clamps it to one.
+        gl_FragColor = vec4(sky, 3.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
         // Three applies scene fog in output space, after tone mapping.

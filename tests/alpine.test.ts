@@ -39,6 +39,6 @@ it('follows sky changes while retaining the dedicated paint reflection gain', ()
     scene.environment = sky;
     mat.onBeforeRender({} as THREE.WebGLRenderer,scene,new THREE.Camera(),new THREE.BufferGeometry(),new THREE.Mesh(),new THREE.Group());
     expect(mat.envMap).toBe(sky);
-    expect([mat.roughness,mat.metalness,mat.envMapIntensity]).toEqual([0.14,0.72,1.8]);
+    expect([mat.roughness,mat.metalness,mat.envMapIntensity]).toEqual([0.14,0.72,0.94]);
   }
 });

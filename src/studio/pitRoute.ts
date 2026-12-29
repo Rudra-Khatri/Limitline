@@ -64,7 +64,7 @@ export function offsetPitPath(path: PitPath, controls: readonly PitControl[]): V
 
 export function pitJoin(track: TrackSpline, anchor: 'entry' | 'exit', station: number, base: Vec3, lateral?: number): Vec3 | undefined {
   const distance = anchor === 'entry' ? track.totalLength - station : station;
-  if (distance < 10 || distance > track.totalLength * 0.49) return;
+  if (distance < 0 || distance > track.totalLength) return;
   const original = track.queryGround(base.x, base.z);
   const { sample } = track.getInterpolatedAtS(station);
   return roadPosition(track, station, clamp(lateral ?? original.trackOffset, -sample.halfWidth, sample.halfWidth));
@@ -78,13 +78,14 @@ export function editPitPath(road: TrackSpline, original: PitLaneSpec, controls: 
   const path = offsetPitPath(original.path, controls);
   if (parallel && original.joinStyle) {
     const [start, end] = original.speedControl;
+    const pitSide = original.lateralOffset < 0 ? -1 : 1;
     for (const [i, point] of path.entries()) {
       if (!i || i === path.length - 1) continue;
       const clearance = Math.min(1, Math.max(0, Math.min(before[i] - start + 12, end + 12 - before[i]) / 12));
       if (!clearance) continue;
       const ground = road.queryGround(point.x, point.z);
       const minimum = ground.trackHalfWidth + (original.halfWidth ?? 4) + 1.1;
-      const shift = Math.max(0, minimum - ground.trackOffset) * clearance;
+      const shift = pitSide * Math.max(0, minimum - pitSide * ground.trackOffset) * clearance;
       const { right } = road.getInterpolatedAtS(ground.trackS);
       point.x += right.x * shift;
       point.z += right.z * shift;
@@ -111,13 +112,15 @@ export function editPitPath(road: TrackSpline, original: PitLaneSpec, controls: 
     ? clamp(station(firstS + halfService) - halfService, serviceStart, serviceEnd)
     : serviceStart;
   const serviceStation = (s: number) => first + s - firstS;
-  const wall = original.wall && {
+  const wall = original.wall?.centerS !== undefined ? original.wall : original.wall && {
     ...original.wall,
     beforeFinish: Math.min(original.wall.beforeFinish, Math.max(0, road.totalLength - entryS - 12)),
     afterFinish: Math.min(original.wall.afterFinish, Math.max(0, exitS - 12)),
   };
+  const entryT = entryS / road.totalLength;
+  const exitT = exitS / road.totalLength;
   return {
-    ...original, path, entryS, exitS, speedControl, wall,
+    ...original, path, entryS, exitS, entryT, exitT, speedControl, wall,
     boxes: { firstS: first, spacingM },
     apron: original.apron?.map(([s, width]) => [serviceStation(s), width]),
     garageRange: original.garageRange?.map(serviceStation) as [number, number] | undefined,
@@ -129,4 +132,25 @@ export function editPitPath(road: TrackSpline, original: PitLaneSpec, controls: 
 
 export function hasPitDisplacement(point: PitControl): boolean {
   return Boolean(point.x || point.y || point.z || point.tangent?.x || point.tangent?.y || point.tangent?.z);
+}
+
+// The stored Hermite derivative is relative to the generated lane, in metres
+// per unit of path progress. Display the absolute heading in the map instead.
+export function pitHandle(path: PitPath, point: PitControl, reach: number) {
+  const center = pitControlPosition(path, point);
+  const delta = 0.5 / (path.length - 1);
+  const from = Math.max(0, point.at - delta), to = Math.min(1, point.at + delta);
+  const a = pitControlBase(path, from), b = pitControlBase(path, to);
+  const dx = (b.x - a.x) / (to - from), dz = (b.z - a.z) / (to - from);
+  const magnitude = Math.max(1, Math.hypot(dx, dz));
+  const factor = (point.at === 1 ? -1 : 1) * reach / magnitude;
+  const tip = {x:center.x + factor * (dx + (point.tangent?.x ?? 0)),
+    z:center.z + factor * (dz + (point.tangent?.z ?? 0))};
+  return { center, tip, tangent(target: Pick<Vec3,'x'|'z'>) {
+    const x = (target.x-center.x)/factor, z = (target.z-center.z)/factor;
+    const length = Math.hypot(x,z);
+    if (length < 1e-6) return point.tangent;
+    const scale = clamp(length / magnitude, 0.24, 1.9) * magnitude / length;
+    return {x:x*scale-dx, z:z*scale-dz, y:point.tangent?.y ?? 0};
+  }};
 }

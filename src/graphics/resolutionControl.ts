@@ -38,6 +38,9 @@ export class ResolutionControl {
     }
     if (ratio > 1.09 && current > min) {
       this.clearWindow();
+      // When supersampling is well over budget, shed excess pixels in one
+      // step instead of repeatedly reallocating large HDR targets.
+      if (phone && current > 1 && ratio > 1.55) return Math.max(min, 1, current / Math.sqrt(ratio));
       return Math.max(min, current - (ratio > 1.55 ? 0.12 : phone ? 0.08 : 0.05));
     }
     if (current >= max && playerShadow && this.reducedShadow) {

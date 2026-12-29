@@ -21,16 +21,18 @@ export function getBarrierPosition(sample: TrackSamplePoint, side: number): Vec3
 }
 
 export function isBarrierOpening(track: TrackSpline, side: number, position: Vec3, trackS: number): boolean {
-  const { wall, apron, garageBarrierOffset } = track.pitLane;
-  if (garageBarrierOffset) return side > 0 && track.isInMappedPitCorridor(position.x, position.z);
-  const garageFrontage = side > 0 && !garageBarrierOffset && apron && wall &&
-    (trackS >= track.totalLength - wall.beforeFinish || trackS <= wall.afterFinish);
+  const { wall, apron, garageBarrierOffset, lateralOffset } = track.pitLane;
+  const pitSide = lateralOffset < 0 ? -1 : 1;
+  if (garageBarrierOffset) return side === pitSide && track.isInMappedPitCorridor(position.x, position.z);
+  const garageFrontage = side === pitSide && !garageBarrierOffset && apron && wall &&
+    track.inPitWall(trackS);
   if (garageFrontage) return true;
   const pit = track.getPitLocation(position.x, position.z);
   if (!pit || Math.abs(position.y - pit.y) > 2.8) return false;
   // Clear the paved apron and garage frontage as well as the fast lane.
   // The same openings drive the rail mesh and the collision grid.
-  const width = pit.offset > 0
+  const isApronSide = pitSide * pit.offset > 0;
+  const width = isApronSide
     ? track.getPitApronWidth(pit.s) + track.getPitGarageDepth(pit.s)
     : track.getPitLaneHalfWidth(pit.s);
   return pit.distance < width + 1.50;
@@ -95,12 +97,13 @@ export class TrackWalls {
 
     if (!pitLane.path || !pitLane.wall) return;
     const wall = pitLane.wall;
+    const pitSide = pitLane.lateralOffset < 0 ? -1 : 1;
     const wallLength = wall.beforeFinish + wall.afterFinish;
-    const count = Math.ceil(wallLength / 5);
+    const count = Math.ceil(wallLength / 2.5);
     const spacing = wallLength / count;
     const edge = (distance: number) => {
-      const station = track.getInterpolatedAtS(distance - wall.beforeFinish);
-      const offset = station.sample.halfWidth + wall.shoulderM;
+      const station = track.getInterpolatedAtS((wall.centerS ?? 0) + distance - wall.beforeFinish);
+      const offset = pitSide * (station.sample.halfWidth + wall.shoulderM);
       return vec3(station.pos.x + station.right.x * offset,
         station.pos.y + offset * Math.sin(station.sample.bankingRad),
         station.pos.z + station.right.z * offset);
@@ -116,10 +119,41 @@ export class TrackWalls {
         center: vec3((start.x + end.x) * 0.5, (start.y + end.y) * 0.5 + PIT_WALL_HEIGHT / 2,
           (start.z + end.z) * 0.5),
         tangent: vec3(dx / length, dy / length, dz / length),
-        length: length - 0.035,
+        length: length + 0.045,
       });
       this.addSegment(start, end, (PIT_WALL_WIDTH + 0.07) / 2, PIT_WALL_HEIGHT + 0.10);
       start = end;
+    }
+    // Wrap the outer shoulder on either side of the garages. A run ends
+    // before the main road or another part of the lane crosses its path.
+    if (!pitLane.retaining?.length && pitLane.garageRange && pitLane.speedControl) {
+      const [front,back] = pitLane.garageRange;
+      const [limitStart,limitEnd] = pitLane.speedControl;
+      const ranges = pitLane.garageStyle === 'open' ? [[limitStart,limitEnd]] :
+        [[Math.max(10,limitStart-35),front-1],[back+1,Math.min(track.pitLength-10,limitEnd+35)]];
+      for (const [from,to] of ranges) {
+        const steps = Math.ceil((to-from)/1.25);
+        if (steps < 2) continue;
+        let run: PitRetainingStation[] = [];
+        for (let i=0; i<=steps; i++) {
+          const s = from+(to-from)*i/steps;
+          const station = track.getPitStation(s,pitSide*(track.getPitApronWidth(s)+1.85))!;
+          const position = station.position;
+          const g = track.queryGround(position.x,position.z);
+          if (Math.abs(g.trackOffset) < g.trackHalfWidth+1 || track.getPitPavementEdge(position.x,position.z)<1.15) {
+            run = [];
+            continue;
+          }
+          const previous = run.at(-1);
+          const right = vec3(Math.cos(station.yaw),0,-Math.sin(station.yaw));
+          const height = 0.86 + 0.17*smoothstep(0,5,Math.min(s-from,to-s));
+          if (previous) {
+            if (run.length === 1) this.pitRetainingRuns.push(run);
+            this.addSegment(previous.position,position,PIT_RETAINING_WIDTH/2,height);
+          }
+          run.push({position,right,height});
+        }
+      }
     }
     for (const [from, to, height] of pitLane.retaining ?? []) {
       const run: PitRetainingStation[] = [];
@@ -127,7 +161,7 @@ export class TrackWalls {
       for (let i = 0; i <= steps; i++) {
         const distance = from + (to - from) * i / steps;
         const width = track.getPitApronWidth(distance);
-        const station = track.getPitStation(distance, width + 4.1)!;
+        const station = track.getPitStation(distance, pitSide * (width + 4.1))!;
         const position = station.position;
         const lane = track.getPitStation(distance)!.position;
         position.y = track.queryVisualGround(lane.x, lane.z).groundY;
@@ -181,6 +215,29 @@ export class TrackWalls {
         else this.grid.set(key, [segment]);
       }
     }
+  }
+
+  // Stop the boom on the car side of the fence, including the mesh above concrete.
+  cameraClearance(p: Vec3, dx: number, dz: number, reach: number): number {
+    const endX = p.x + dx*reach, endZ = p.z + dz*reach;
+    for (let x = Math.floor(Math.min(p.x,endX)/CELL_SIZE); x <= Math.floor(Math.max(p.x,endX)/CELL_SIZE); x++) {
+      for (let z = Math.floor(Math.min(p.z,endZ)/CELL_SIZE); z <= Math.floor(Math.max(p.z,endZ)/CELL_SIZE); z++) {
+        const walls = this.grid.get(cellKey(x,z));
+        if (!walls) continue;
+        for (const { start, tx, tz, length, halfWidth, height } of walls) {
+          if (start.y > p.y+8 || start.y+height < p.y-2) continue;
+          const cross = dz*tx - dx*tz;
+          if (Math.abs(cross) < 1e-5) continue;
+          const ax = start.x-p.x, az = start.z-p.z;
+          const distance = (az*tx-ax*tz)/cross;
+          const along = (distance*dx-ax)*tx + (distance*dz-az)*tz;
+          if (distance > 0 && along >= -.5 && along <= length+.5) {
+            reach = Math.min(reach, Math.max(0,distance-(halfWidth+.42)/Math.abs(cross)));
+          }
+        }
+      }
+    }
+    return reach;
   }
 
   public readonly findContact = (

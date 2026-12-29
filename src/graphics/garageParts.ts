@@ -153,56 +153,60 @@ export function mountGarageParts(
   const mounted = spins.map(() => new THREE.Group());
   let last = '';
   let revision = 0;
+  let active: Promise<void> = Promise.resolve();
   spins.forEach((spin, index) => {
     mounted[index].name = 'workshop-wheel';
     spin.add(mounted[index]);
   });
 
-  return async (selection?: GarageParts) => {
+  return (selection?: GarageParts): Promise<void> => {
     const parts = resolveGarageParts(selection);
     const key = `${parts.wheel}:${parts.finish}`;
-    if (last === key) return;
+    if (last === key) return active;
     last = key;
     const request = ++revision;
-    const design = GARAGE_WHEELS.find(wheel => wheel.id === parts.wheel)!;
-    const full = design.model === 'car-wheel-and-tire';
-    const source = design.model ? await wheelModel(design.model).catch(() => null) : null;
-    if (request !== revision) return;
-    if (design.model && !source) last = '';
-    const finish = WHEEL_FINISHES[parts.finish][1];
-    for (let i = 0; i < sizes.length; i++) {
-      const side = i % 2 ? 1 : -1;
-      const size = sizes[i];
-      const mount = mounted[i];
-      mount.traverse(object => {
-        if (!(object instanceof THREE.Mesh)) return;
-        if (object.userData.ownedGarageGeometry) object.geometry.dispose();
-        if (object.userData.ownedGarageMaterial) object.material.dispose();
-      });
-      mount.clear();
-      const custom = design.id !== 'oem';
-      factorySpins[i].forEach(object => object.visible = !custom);
-      mount.position.x = size.center;
-      mount.rotation.y = side === 1 ? 0 : Math.PI;
-      if (custom) {
-        const fitted = (geometry: THREE.BufferGeometry, material: THREE.Material) => {
-          const mesh = new THREE.Mesh(geometry, material);
-          mesh.castShadow = mesh.receiveShadow = true;
-          mesh.userData.ownedGarageMaterial = mesh.userData.ownedGarageGeometry = true;
-          mount.add(mesh);
-        };
-        if (!source || !full) {
-          const tyre = spindle(size.radius, size.width, 0, .72, 1);
-          fitted(tyre, new THREE.MeshStandardMaterial({ color: 0x1c1d20, roughness: .91 }));
-        }
-        if (source) mount.add(importedWheel(source, size, full, finish));
-        else fitted(makeRim(size.radius, size.width, design), new THREE.MeshStandardMaterial({ color: finish, metalness: .78, roughness: .26 }));
-        if (!full || !source) {
-          const disc = new THREE.CylinderGeometry(size.radius * .56, size.radius * .56, .014, 40)
-            .rotateZ(-Math.PI / 2).translate(size.width * .19, 0, 0);
-          fitted(disc, new THREE.MeshStandardMaterial({ color: 0x66666a, metalness: .73, roughness: .42 }));
+    active = (async () => {
+      const design = GARAGE_WHEELS.find(wheel => wheel.id === parts.wheel)!;
+      const full = design.model === 'car-wheel-and-tire';
+      const source = design.model ? await wheelModel(design.model).catch(() => null) : null;
+      if (request !== revision) return;
+      if (design.model && !source) last = '';
+      const finish = WHEEL_FINISHES[parts.finish][1];
+      for (let i = 0; i < sizes.length; i++) {
+        const side = i % 2 ? 1 : -1;
+        const size = sizes[i];
+        const mount = mounted[i];
+        mount.traverse(object => {
+          if (!(object instanceof THREE.Mesh)) return;
+          if (object.userData.ownedGarageGeometry) object.geometry.dispose();
+          if (object.userData.ownedGarageMaterial) object.material.dispose();
+        });
+        mount.clear();
+        const custom = design.id !== 'oem';
+        factorySpins[i].forEach(object => object.visible = !custom);
+        mount.position.x = size.center;
+        mount.rotation.y = side === 1 ? 0 : Math.PI;
+        if (custom) {
+          const fitted = (geometry: THREE.BufferGeometry, material: THREE.Material) => {
+            const mesh = new THREE.Mesh(geometry, material);
+            mesh.castShadow = mesh.receiveShadow = true;
+            mesh.userData.ownedGarageMaterial = mesh.userData.ownedGarageGeometry = true;
+            mount.add(mesh);
+          };
+          if (!source || !full) {
+            const tyre = spindle(size.radius, size.width, 0, .72, 1);
+            fitted(tyre, new THREE.MeshStandardMaterial({ color: 0x1c1d20, roughness: .91 }));
+          }
+          if (source) mount.add(importedWheel(source, size, full, finish));
+          else fitted(makeRim(size.radius, size.width, design), new THREE.MeshStandardMaterial({ color: finish, metalness: .78, roughness: .26 }));
+          if (!full || !source) {
+            const disc = new THREE.CylinderGeometry(size.radius * .56, size.radius * .56, .014, 40)
+              .rotateZ(-Math.PI / 2).translate(size.width * .19, 0, 0);
+            fitted(disc, new THREE.MeshStandardMaterial({ color: 0x66666a, metalness: .73, roughness: .42 }));
+          }
         }
       }
-    }
+    })();
+    return active;
   };
 }

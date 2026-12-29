@@ -34,6 +34,7 @@ export async function importArtwork(file: File): Promise<Artwork> {
 
 export function artworkLayer() {
   let current: Blob | undefined;
+  let pending: Promise<void> = Promise.resolve();
   const uniforms = {
     artMap: { value: null as Texture | null },
     artSize: { value: new Vector2() },
@@ -41,30 +42,36 @@ export function artworkLayer() {
     artStrength: { value: 0 },
     artBadge: { value: false },
   };
-  function update(art?: Artwork, redraw?: () => void) {
+  function update(art?: Artwork, redraw?: () => void): Promise<void> {
     if (art?.image !== current) {
       current = art?.image;
       const previous = uniforms.artMap.value;
       previous?.dispose();
       previous?.image.close();
       uniforms.artMap.value = null;
-      if (art) void createImageBitmap(art.image, { imageOrientation: 'flipY' }).then(bitmap => {
-        if (current !== art.image || uniforms.artMap.value) return bitmap.close();
-        const texture = new Texture(bitmap);
-        texture.colorSpace = SRGBColorSpace;
-        texture.wrapS = texture.wrapT = art.badge ? ClampToEdgeWrapping : MirroredRepeatWrapping;
-        texture.anisotropy = activeMaxAnisotropy;
-        texture.needsUpdate = true;
-        uniforms.artMap.value = texture;
-        redraw?.();
-      }).catch(console.error);
+      pending = art
+        ? createImageBitmap(art.image, { imageOrientation: 'flipY' }).then(bitmap => {
+            if (current !== art.image || uniforms.artMap.value) {
+              bitmap.close();
+              return;
+            }
+            const texture = new Texture(bitmap);
+            texture.colorSpace = SRGBColorSpace;
+            texture.wrapS = texture.wrapT = art.badge ? ClampToEdgeWrapping : MirroredRepeatWrapping;
+            texture.anisotropy = activeMaxAnisotropy;
+            texture.needsUpdate = true;
+            uniforms.artMap.value = texture;
+            redraw?.();
+          }).catch(console.error)
+        : Promise.resolve();
     }
     uniforms.artStrength.value = art ? art.opacity / 100 : 0;
-    if (!art) return;
+    if (!art) return pending;
     const unit = art.zoom / 100 / (art.badge ? Math.max(art.width, art.height) : Math.min(art.width, art.height));
     uniforms.artSize.value.set(art.width * unit, art.height * unit);
     uniforms.artOffset.value.set(art.x, art.y).multiplyScalar(0.01);
     uniforms.artBadge.value = art.badge;
+    return pending;
   }
   return { uniforms, update };
 }

@@ -20,13 +20,12 @@ export function snapToRoad(track: TrackSpline, point: MapPoint, mode: Exclude<Ro
   grid: number, join?: 'entry' | 'exit'): SnapMarker | undefined {
   const ground = track.queryGround(point.x, point.z);
   const distance = join === 'entry' ? track.totalLength - ground.trackS : ground.trackS;
-  const rounded = snapValue(distance, grid);
+  const rounded = join ? distance : snapValue(distance, grid);
   const s = join === 'entry' ? track.totalLength - rounded : rounded;
-  if (join && (rounded < 10 || rounded > track.totalLength * 0.49)) return;
   const { sample } = track.getInterpolatedAtS(s);
   const edge = sample.halfWidth * Math.sign(ground.trackOffset || 1);
   const offset = mode === 'center' ? 0 : mode === 'edge' ? edge :
-    join ? clamp(snapValue(ground.trackOffset, Math.min(grid, 1)), -sample.halfWidth + 0.35, sample.halfWidth - 0.35) :
+    join ? clamp(ground.trackOffset, -sample.halfWidth, sample.halfWidth) :
       Math.abs(ground.trackOffset - edge) < Math.abs(ground.trackOffset) ? edge : 0;
   // Test proximity before rounding the station. A coarse grid can move the
   // finished point farther along the road without breaking the magnet.

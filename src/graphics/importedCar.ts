@@ -24,6 +24,7 @@ export type CarVisualFactory = (detail?: Detail) => ImportedVehicleVisual;
 
 export interface ImportedVehicleVisual {
   mount: THREE.Group;
+  selectDetail?: (distance: number, allowFull?: boolean) => void;
   wheelContacts: readonly THREE.Vector3[];
   update: (telemetry: VehicleTelemetry, dt: number, spin?: number[]) => void;
   adjustWheelTravel: (wheel: number, adjustmentM: number) => void;
@@ -32,6 +33,7 @@ export interface ImportedVehicleVisual {
   setWheelsVisible: (visible: boolean) => void;
   setCompoundColor: (color: number) => void;
   setLivery: (livery: Livery | null, team?: { color: number; accent: number }, onFitted?: () => void) => void;
+  waitForLivery?: () => Promise<void>;
 }
 
 const WHEEL_NAMES = ['wheel-front-left', 'wheel-front-right', 'wheel-rear-left', 'wheel-rear-right'];
@@ -208,7 +210,9 @@ function buildRig(source: THREE.Group, spec: VehiclePhysicalSpec, detail: RigDet
         material.name !== 'SUMOVehicle_Exterior_mm_ext1') {
       material.vertexColors = true;
     }
-    if (!detailed && /misc|carbon|chassis|cab|window|^glass_surr/i.test(original.name)) {
+    if (distant && /window|glass_surr/i.test(original.name)) {
+      material = new THREE.MeshStandardMaterial({name:'window',color:0x192734});
+    } else if (!detailed && /misc|carbon|chassis|cab|window|^glass_surr/i.test(original.name)) {
       material = gtTrim;
     } else if (!detailed && original.name !== 'SUMOVehicle_Exterior_mm_ext1') {
       material = new THREE.MeshStandardMaterial({
@@ -318,6 +322,7 @@ function createVisual(template: THREE.Group, spec: VehiclePhysicalSpec, detail: 
   const rest = wheels.map(wheel => wheel.position.clone());
   const wheelContacts = rest.map(position => position.clone());
   const steering = mount.getObjectByName('steering')!;
+  const axle = mount.getObjectByName('distant-wheels');
   const lcd = steering.children.find(o => o instanceof THREE.Mesh && o.material.name === 'Matte cockpit generic_lcd');
   const updateDisplay = detail === 'player' && lcd instanceof THREE.Mesh && typeof document !== 'undefined'
     ? telemetryDisplay(lcd, spec.limiterRpm) : undefined;
@@ -326,6 +331,7 @@ function createVisual(template: THREE.Group, spec: VehiclePhysicalSpec, detail: 
   const lights = new Map<Surface, Surface>();
   let decals: THREE.Texture | undefined;
   let paintKey: string | undefined;
+  let pendingLivery: Promise<void> = Promise.resolve();
 
   mount.traverse(node => {
     if (!(node instanceof THREE.Mesh)) return;
@@ -363,15 +369,16 @@ function createVisual(template: THREE.Group, spec: VehiclePhysicalSpec, detail: 
     wheelContacts,
     restoreBody: damage?.restore,
     setGhostVisibility(amount) { if (ghost) ghost.opacity = 0.28 * amount; },
-    setWheelsVisible(visible) { for (const spin of spins) spin.visible = visible; },
+    setWheelsVisible(visible) { for (const spin of spins) spin.visible = visible; if (axle) axle.visible = visible; },
     setCompoundColor() {},
     adjustWheelTravel(index, adjustmentM) { wheels[index].position.y += adjustmentM; },
     setLivery(livery, team, onFitted) {
       if (ghost) return;
-      void fitGarageParts?.(livery?.parts).then(onFitted);
+      const partsReady = fitGarageParts?.(livery?.parts).then(() => onFitted?.()) ?? Promise.resolve();
       const requestedFinish: PaintFinish = livery?.finish ?? 'metallic';
       if (livery?.factoryPaint) livery = null;
-      paint.artwork(livery?.artwork, onFitted);
+      const artReady = paint.artwork(livery?.artwork, onFitted);
+      pendingLivery = Promise.all([partsReady, artReady]).then(() => undefined);
       const key = JSON.stringify([livery?.primary, livery?.accent, livery?.lettering, livery?.pattern, requestedFinish, livery?.number,
         livery?.leftSticker, livery?.rightSticker, livery?.artwork?.hideDecals, team?.color, team?.accent]);
       if (key === paintKey) return;
@@ -388,6 +395,9 @@ function createVisual(template: THREE.Group, spec: VehiclePhysicalSpec, detail: 
       }
       paint.set(livery?.primary ?? team?.color ?? 0xa9b2ba, livery?.accent ?? team?.accent ?? 0x293743,
         livery?.pattern ?? (team ? 0 : 4), decals ?? null, requestedFinish);
+    },
+    waitForLivery() {
+      return pendingLivery;
     },
     update(telemetry, dt, spin) {
       damage?.update(telemetry.damage.panels);
@@ -418,30 +428,86 @@ function createVisual(template: THREE.Group, spec: VehiclePhysicalSpec, detail: 
   };
 }
 
-function opponentLod(near: ImportedVehicleVisual, distant: ImportedVehicleVisual, far: ImportedVehicleVisual): ImportedVehicleVisual {
-  const lod = new THREE.LOD();
-  lod.name = near.mount.name;
-  lod.addLevel(near.mount, 0);
-  lod.addLevel(distant.mount, 40, 0.08);
-  lod.addLevel(far.mount, 120, 0.08);
-  far.mount.visible = false;
-  distant.mount.visible = false;
-  const levels = [near, distant, far];
+// Beyond the braking zone, batch the four wheel assemblies together and
+// bake small trim colours into vertices. Keep paint, glazing and brake lights
+// separate so rivals retain their identity and braking cues.
+function packDistantRig(root: THREE.Group) {
+  const shell = root.getObjectByName('crumple-shell')!;
+  const axle = new THREE.Group();
+  axle.name = 'distant-wheels';
+  root.add(axle);
+  const trim = new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide});
+  const glass = new THREE.MeshStandardMaterial({color:0x192734,roughness:.16,metalness:.25});
+  const lamp = new THREE.MeshStandardMaterial({name:'rear_light',color:0x6b1016,emissive:0xc71c28});
+  const anchors: THREE.Object3D[] = [shell,axle,root.getObjectByName('steering')!];
+  root.updateMatrixWorld(true);
+  for (const name of WHEEL_NAMES) {
+    const hub = root.getObjectByName(name)!;
+    anchors.push(hub,hub.getObjectByName('spin')!);
+    const parts: THREE.Mesh[] = [];
+    hub.traverse(node => { if (node instanceof THREE.Mesh) parts.push(node); });
+    for (const part of parts) axle.attach(part);
+  }
+  root.traverse(node => {
+    if (!(node instanceof THREE.Mesh)) return;
+    node.castShadow = false;
+    const original = node.material as Surface;
+    if (original.name === GT_PAINT || original.name === 'SUMOVehicle_Exterior_mm_ext1') return;
+    const geometry = node.geometry as THREE.BufferGeometry;
+    if (!geometry.hasAttribute('normal')) geometry.computeVertexNormals();
+    const count = geometry.attributes.position.count;
+    const colors = geometry.getAttribute('color');
+    for (const key of Object.keys(geometry.attributes)) {
+      if (key !== 'normal' && key !== 'position') geometry.deleteAttribute(key);
+    }
+    if (/rear_light|brake.?light|tail.?light/i.test(original.name)) node.material = lamp;
+    else if (/glass|glazing|window/i.test(original.name)) node.material = glass;
+    else {
+      const data = new Float32Array(count*3);
+      for (let i=0;i<count;i++) {
+        data[i*3] = original.color.r*(colors?.getX(i) ?? 1);
+        data[i*3+1] = original.color.g*(colors?.getY(i) ?? 1);
+        data[i*3+2] = original.color.b*(colors?.getZ(i) ?? 1);
+      }
+      geometry.setAttribute('color',new THREE.BufferAttribute(data,3));
+      node.material = trim;
+    }
+  });
+  batchCarMeshes(root,anchors);
+  for (const node of axle.children) { node.updateMatrix(); node.matrixAutoUpdate = false; }
+  return root;
+}
+
+// Only attach the active rig. Three otherwise updates the world matrices of
+// invisible LOD children too. Switch before suspension and wheel fitting.
+function opponentLod(levels: ImportedVehicleVisual[]): ImportedVehicleVisual {
   const mount = new THREE.Group();
-  mount.add(lod);
+  const thresholds = [19, 40, 90];
+  let current = 1;
+  mount.add(levels[current].mount);
+  const angles = [0,0,0,0];
   return {
     mount,
-    wheelContacts: near.wheelContacts,
-    restoreBody() { for (const level of levels) level.restoreBody?.(); },
-    update(telemetry, dt, spin) {
-      if (near.mount.visible) near.update(telemetry, dt, spin);
-      if (distant.mount.visible) distant.update(telemetry, dt, spin);
-      if (far.mount.visible) far.update(telemetry, dt, spin);
+    get wheelContacts() { return levels[current].wheelContacts; },
+    selectDetail(distance,allowFull=true) {
+      let next = current;
+      while (next < thresholds.length && distance > thresholds[next]*1.08) next++;
+      while (next > 0 && distance < thresholds[next-1]*0.92) next--;
+      if (!allowFull && next === 0) next = 1;
+      if (next === current) return;
+      mount.remove(levels[current].mount);
+      current = next;
+      mount.add(levels[current].mount);
     },
-    adjustWheelTravel(index, amount) { for (const level of levels) level.adjustWheelTravel(index, amount); },
+    restoreBody() { for (const level of levels) level.restoreBody?.(); },
+    update(telemetry,dt,spin) {
+      for (let i=0;i<4;i++) angles[i] = spin ? spin[i] : (angles[i]+telemetry.wheels[i].angularVelocity*dt)%(2*Math.PI);
+      levels[current].update(telemetry,dt,angles);
+    },
+    adjustWheelTravel(index,amount) { levels[current].adjustWheelTravel(index,amount); },
     setWheelsVisible(visible) { for (const level of levels) level.setWheelsVisible(visible); },
     setCompoundColor(color) { for (const level of levels) level.setCompoundColor(color); },
-    setLivery(livery, team) { for (const level of levels) level.setLivery(livery, team); },
+    setLivery(livery,team) { for (const level of levels) level.setLivery(livery,team); },
   };
 }
 
@@ -512,7 +578,7 @@ function buildRosterGtRig(source: THREE.Group, spec: VehiclePhysicalSpec, model:
       }
     } else if (/glass|glazing|window/i.test(original.name)) {
       material = darkGlass;
-    } else if (!distant && (original.name === 'rear_light' || ('emissive' in original && Boolean(original.emissive && original.emissive.getHex() !== 0)))) {
+    } else if (original.name === 'rear_light' || (!distant && original.emissive?.getHex() > 0)) {
       material = new THREE.MeshStandardMaterial({
         name: 'rear_light',
         color: original.color,
@@ -672,6 +738,7 @@ export function createCarVisualFactory(spec: VehiclePhysicalSpec, makeRig: (deta
   let player: THREE.Group | undefined;
   let opponent: THREE.Group | undefined;
   let distant: THREE.Group | undefined;
+  let packed: THREE.Group | undefined;
   let far: THREE.Group | undefined;
   return (detail = 'player') => {
     if (detail === 'player') {
@@ -682,15 +749,29 @@ export function createCarVisualFactory(spec: VehiclePhysicalSpec, makeRig: (deta
     if (detail === 'opponent') {
       opponent ??= makeRig('opponent');
       if (!far) {
-        far = distant.clone();
+        // Clone the shared geometry before baking. Ghost cars use the original.
+        packed = distant.clone();
+        packed.traverse(node => { if (node instanceof THREE.Mesh) node.geometry = node.geometry.clone(); });
+        packDistantRig(packed);
+        packed.traverse(part => {
+          if (!(part instanceof THREE.Mesh) || !part.geometry.index || part.geometry.index.count < 300) return;
+          part.geometry = geometrySubset(part.geometry, Uint32Array.from(part.geometry.index.array), 0.48, 0.032, true, true);
+        });
+        far = packed.clone();
         far.traverse(part => {
           if (!(part instanceof THREE.Mesh) || !part.geometry.index) return;
           part.geometry = geometrySubset(part.geometry, Uint32Array.from(part.geometry.index.array), 0.25, 0.12, true, true);
           part.castShadow = false;
         });
       }
-      return opponentLod(createVisual(opponent, spec, detail), createVisual(distant, spec, detail, false),
-        createVisual(far, spec, detail, false));
+      player ??= makeRig('player');
+      const full = createVisual(player,spec,detail);
+      // Main shell only for shadow maps. Wheels already have contact patches.
+      full.mount.traverse(node => {
+        if (node instanceof THREE.Mesh && !['car-paint','SUMOVehicle_Exterior_mm_ext1'].includes(node.material.name)) node.castShadow = false;
+      });
+      return opponentLod([full,createVisual(opponent,spec,detail),createVisual(packed!,spec,detail,false),
+        createVisual(far,spec,detail,false)]);
     }
     return createVisual(distant, spec, detail);
   };

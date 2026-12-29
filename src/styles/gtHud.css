@@ -1,17 +1,17 @@
-/* GT3 in-race HUD — crisp motorsport broadcast polish inspired by GT7. */
+/* Limitline race instruments */
 .gt-hud {
-  --edge: max(1.9vw, env(safe-area-inset-left), env(safe-area-inset-right), 10px);
+  --edge: max(clamp(12px, 1.9vw, 44px), env(safe-area-inset-left), env(safe-area-inset-right));
   --top: max(2.8vh, env(safe-area-inset-top), 10px);
   --base: max(2.1vh, env(safe-area-inset-bottom), 8px);
-  --gt-glass: linear-gradient(155deg, rgba(16, 22, 32, 0.80), rgba(10, 14, 22, 0.62));
-  --gt-glass-soft: linear-gradient(110deg, rgba(11, 16, 26, 0.78), rgba(15, 22, 34, 0.50));
-  --gt-line: 1px solid rgba(255, 255, 255, 0.28);
-  --gt-line-strong: 1px solid rgba(255, 255, 255, 0.52);
-  --gt-crimson: #d62838;
-  --gt-mint: #7ef2c8;
-  --gt-amber: #ffba52;
-  --gt-cyan: #83d8ff;
-  --gt-red: #ff4c5b;
+  --gt-glass: linear-gradient(155deg, rgba(14, 16, 20, 0.84), rgba(8, 10, 13, 0.72));
+  --gt-glass-soft: linear-gradient(110deg, rgba(10, 12, 16, 0.82), rgba(14, 16, 20, 0.56));
+  --gt-line: 1px solid rgba(255, 255, 255, 0.16);
+  --gt-line-strong: 1px solid rgba(255, 255, 255, 0.34);
+  --signal: #e02830;
+  --gt-mint: #1ed16d;
+  --gt-amber: #f5a623;
+  --gt-cyan: #5cc8ff;
+  --gt-red: #ef333b;
   --gt-map: calc(clamp(92px, min(13.2vw, 22vh), 192px) * var(--hud-global-scale, 1));
   --gt-mfd: calc(clamp(114px, min(12.2vw, 20.5vh), 178px) * var(--hud-global-scale, 1));
   --gt-action: clamp(30px, 2.3vw, 38px);
@@ -32,8 +32,9 @@
   inset: 0;
   pointer-events: none;
   background:
-    linear-gradient(0deg, rgba(3, 7, 14, 0.56) 0%, transparent 24%),
-    linear-gradient(180deg, rgba(6, 12, 22, 0.30) 0%, transparent 20%);
+    radial-gradient(ellipse 36% 24% at 0% 0%, rgba(4, 5, 8, 0.52) 0%, transparent 100%),
+    linear-gradient(0deg, rgba(4, 5, 8, 0.60) 0%, transparent 24%),
+    linear-gradient(180deg, rgba(4, 5, 8, 0.42) 0%, transparent 20%);
 }
 
 /* Hide legacy dial nodes in broadcast & minimal GT3 styles. */
@@ -53,11 +54,11 @@
 }
 
 /* Shared translucent surface grammar. */
-.gt-hud :is(.hud-actions button, .gt-clock-pill, .gt-drive, .gt-splits, .hud-pit-controls, .hud-radio, .hud-pit-status) {
+.gt-hud :is(.hud-actions button, .gt-splits, .hud-pit-controls, .hud-radio, .hud-pit-status) {
   background: var(--gt-glass);
   border: var(--gt-line);
   border-radius: 3px;
-  backdrop-filter: blur(10px) saturate(118%);
+
   box-shadow: 0 3px 14px rgba(0, 0, 0, 0.28);
 }
 
@@ -114,37 +115,15 @@
   color: rgba(240, 245, 255, 0.86);
 }
 
-.gt-hud:not(.gt-style-classic) #h-mobile-position-group {
-  grid-template-columns: 3.1em auto;
-  align-items: center;
-  column-gap: 0.6em;
+.gt-hud:not(.gt-style-classic) .mobile-race-summary > div {
+  border-left: .22em solid #ffffff70;
+  padding-left: .65em;
 }
+.gt-hud:not(.gt-style-classic) #h-mobile-position-group { border-color: var(--signal); }
+.gt-hud:not(.gt-style-classic) #h-mobile-position { color: #ffffff; }
+.gt-hud:not(.gt-style-classic) .mobile-race-summary strong { font-style: italic; font-size: 2.2em; }
 
-.gt-hud:not(.gt-style-classic) #h-mobile-position {
-  grid-area: 1 / 1 / 3 / 2;
-  display: grid;
-  place-items: center;
-  height: 1.62em;
-  font: 900 2.05em/1 var(--font-display);
-  letter-spacing: -0.02em;
-  background: var(--gt-glass);
-  border: var(--gt-line-strong);
-  border-radius: 3px;
-  backdrop-filter: blur(8px);
-}
-
-.gt-hud:not(.gt-style-classic) #h-mobile-position-group span {
-  grid-area: 1 / 2;
-  align-self: end;
-}
-
-.gt-hud:not(.gt-style-classic) #h-mobile-position-total {
-  grid-area: 2 / 2;
-  align-self: start;
-  font-size: 1.3em;
-}
-
-/* Timing Tower (GT7 Leaderboard) */
+/* Local race order */
 .gt-hud:not(.gt-style-classic) .hud-standings {
   width: clamp(164px, 16.5vw, 258px);
   border: 0;
@@ -156,8 +135,7 @@
 
 .gt-hud:not(.gt-style-classic) #h-standings-list {
   display: grid;
-  gap: 2px;
-  backdrop-filter: blur(6px);
+  gap: 1px;
 }
 
 .gt-hud:not(.gt-style-classic) .standing-row {
@@ -167,8 +145,9 @@
   min-height: clamp(18px, 2.75vh, 27px);
   padding: 0;
   border: 0;
-  background: var(--gt-glass-soft);
-  color: #f4f8ff;
+  background: linear-gradient(105deg, rgba(10, 12, 16, 0.86), rgba(14, 16, 20, 0.56));
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+  color: #edf0f5;
   font: 550 0.88em/1 var(--font-sans);
 }
 
@@ -203,37 +182,14 @@
   color: rgba(230, 239, 252, 0.92);
 }
 
-.gt-hud:not(.gt-style-classic) .standing-gap {
-  height: 1.15em;
-  padding-right: 0.55em;
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  background: rgba(6, 10, 18, 0.82);
-  color: rgba(220, 230, 245, 0.72);
-  font: 600 0.7em/1 var(--font-mono);
-  letter-spacing: 0.08em;
-}
-
 .gt-hud:not(.gt-style-classic) .standing-player {
-  background: rgba(246, 249, 255, 0.94);
-  color: #101722;
-  text-shadow: none;
-  font-weight: 750;
+  background: linear-gradient(96deg, var(--signal) 0 3px, rgba(224, 40, 48, 0.24) 3px, rgba(16, 18, 22, 0.86));
+  color: #ffffff;
+  font-weight: 800;
 }
-
-.gt-hud:not(.gt-style-classic) .standing-player .standing-place {
-  color: #101722;
-  font-weight: 850;
-}
-
-.gt-hud:not(.gt-style-classic) .standing-player .standing-time {
-  align-self: stretch;
-  display: grid;
-  place-items: center;
-  background: var(--gt-crimson);
-  color: #fff;
-  font-weight: 700;
+.gt-hud:not(.gt-style-classic) .standing-player :is(.standing-time,.standing-place) {
+  color: inherit;
+  background: transparent;
 }
 
 /* === Top-Center: Floating Lap Clock Pill === */
@@ -248,13 +204,14 @@
 }
 
 .gt-clock-pill {
-  padding: 0.36em 1.25em;
-  border-inline: 1.5px solid rgba(255, 255, 255, 0.62);
+  padding: 0.34em 1.2em;
+  border-bottom: 2px solid var(--signal);
+  background: linear-gradient(0deg, rgba(8, 10, 14, 0.62), rgba(8, 10, 14, 0.14));
   white-space: nowrap;
 }
 
 .gt-hud:not(.gt-style-classic) .hud-time {
-  font: 650 1.48em/1 var(--font-mono);
+  font: italic 800 1.8em/1 var(--font-sans);
   letter-spacing: 0.04em;
   color: #f8fbff;
 }
@@ -350,8 +307,8 @@
   display: grid;
   place-items: center;
   padding: 0.36em 0;
-  background: rgba(244, 248, 255, 0.92);
-  color: #101722;
+  background: rgba(244, 246, 249, 0.94);
+  color: #0a0b0e;
   text-shadow: none;
   font-family: var(--font-sans);
   font-weight: 800;
@@ -362,12 +319,12 @@
   align-items: center;
   justify-content: end;
   padding: 0.36em 0.6em;
-  background: rgba(12, 16, 24, 0.78);
-  color: #edf3fc;
+  background: rgba(10, 12, 16, 0.82);
+  color: #edf0f5;
 }
 
 .gt-hist-row.is-best span {
-  color: #dcb8ff;
+  color: #d4a6ff;
 }
 
 .gt-hist-row.is-invalid span {
@@ -392,8 +349,8 @@
 }
 
 .gt-hud:not(.gt-style-classic) .hud-actions button:hover {
-  background: rgba(54, 74, 98, 0.82);
-  border-color: rgba(255, 255, 255, 0.8);
+  background: rgba(34, 39, 48, 0.88);
+  border-color: rgba(255, 255, 255, 0.55);
 }
 
 .gt-hud:not(.gt-style-classic) .hud-actions button svg {
@@ -547,282 +504,111 @@
 
 /* Semicircular SVG arc gauges (Fuel E-F & Power/Turbo) */
 .gt-arc-module {
-  position: relative;
-  width: 5.5em;
-  height: 4.8em;
   display: grid;
-  place-items: center;
+  gap: .38em;
+  width: 6.3em;
+  font-size: 1em;
 }
-
-.hud-arc-svg {
-  width: 100%;
-  height: 100%;
-  overflow: visible;
+.gt-arc-module > span { font: 750 .72em/1 var(--font-sans); letter-spacing: .16em; text-transform: uppercase; }
+.gt-arc-val { font: 750 1.22em/1 var(--font-display); }
+.gt-arc-module::after {
+  content: '';
+  height: .22em;
+  background: linear-gradient(90deg, #f4f6f9 var(--amount), rgba(255, 255, 255, 0.18) var(--amount));
 }
-
-.hud-arc-svg .arc-track { stroke: rgba(255, 255, 255, 0.22); }
-.hud-arc-svg .arc-fill { stroke: #f4f8ff; transition: stroke-dashoffset 0.08s linear; }
-.hud-arc-svg .arc-tick { stroke: rgba(255, 255, 255, 0.36); stroke-width: 1; }
-.hud-arc-svg .arc-tick-major { stroke: rgba(255, 255, 255, 0.78); stroke-width: 1.4; }
-.gt-fuel-arc[data-low="true"] .arc-fill { stroke: var(--gt-red); }
-.gt-fuel-arc[data-low="true"] .gt-arc-glyph { color: var(--gt-red); }
-.gt-power-arc .arc-fill { stroke: var(--gt-mint); }
-
-.gt-arc-glyph {
-  position: absolute;
-  top: 40%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  width: 1.25em;
-  height: 1.25em;
-  color: rgba(244, 248, 255, 0.92);
-}
-.gt-arc-glyph svg { width: 100%; height: 100%; }
-
-.gt-arc-e, .gt-arc-f {
-  position: absolute;
-  bottom: 24%;
-  font: 700 0.62em/1 var(--font-mono);
-  color: rgba(235, 243, 255, 0.78);
-}
-.gt-arc-e { left: 4%; }
-.gt-arc-f { right: 4%; }
-
-.gt-arc-val {
-  position: absolute;
-  bottom: 0;
-  left: 50%;
-  transform: translateX(-50%);
-  white-space: nowrap;
-  font: 650 0.76em/1 var(--font-mono);
-  color: #f4f8ff;
-}
-
-/* Circular Assist Indicator Rings */
-.gt-assist-grid {
-  display: grid;
-  grid-template-columns: repeat(2, 2.35em);
-  gap: 0.38em;
-}
-
-.gt-right-rings {
-  grid-template-columns: 2.35em;
-}
-
+.gt-fuel-arc[data-low=true] { --signal: #f5a623; color: #ffbe54; }
+.gt-assist-grid { display: grid; gap: .3em; }
 .gt-ring-icon {
-  position: relative;
-  display: grid;
-  place-items: center;
-  width: 2.35em;
-  height: 2.35em;
-  border-radius: 50%;
-  border: 1px solid rgba(255, 255, 255, 0.22);
-  background: rgba(12, 16, 24, 0.42);
-  color: rgba(240, 245, 255, 0.35);
+  font: 750 .72em/1 var(--font-sans);
+  letter-spacing: .06em;
+  color: #eef7ffb8;
 }
+.gt-ring-icon[data-state=off] { display: none; }
+.gt-ring-icon[data-state=active] { color: var(--gt-amber); }
+.gt-ring-icon[data-state=warn] { color: var(--gt-red); }
 
-.gt-ring-icon svg {
-  width: 58%;
-  height: 58%;
-}
-
-.gt-ring-icon b {
-  position: absolute;
-  bottom: -0.18em;
-  padding: 0 0.2em;
-  font: 800 0.46em/1 var(--font-sans);
-  letter-spacing: 0.04em;
-  background: rgba(8, 12, 20, 0.8);
-  border-radius: 1px;
-}
-
-.gt-ring-icon[data-state="armed"] {
-  color: rgba(246, 250, 255, 0.92);
-  border-color: rgba(255, 255, 255, 0.62);
-}
-
-.gt-ring-icon[data-state="active"] {
-  color: #ffbc4e;
-  border-color: #ffbc4e;
-  background: rgba(255, 178, 56, 0.18);
-}
-
-.gt-ring-icon[data-state="warn"] {
-  color: #ff5663;
-  border-color: #ff5663;
-  background: rgba(255, 70, 86, 0.22);
-}
-
-/* === Bottom-Center: Sculpted Speed / Gear / RPM Pod + Bracket Pedals === */
+/* Floating speed, gear and shift lights */
 .gt-dash {
   position: fixed;
   left: 50%;
-  bottom: var(--base);
+  bottom: calc(var(--base) + .65em);
   transform: translateX(-50%);
   display: grid;
-  grid-template-columns: 1.9em minmax(14.8em, 17.6em) 1.9em;
+  grid-template-columns: 1em 15em 1em;
   align-items: end;
-  gap: 0.72em;
+  gap: .8em;
+  text-shadow: 0 2px 5px #000b, 0 0 18px #06101b88;
 }
-
-.gt-pedal-wrap {
+.gt-drive { position: relative; grid-column: 2; }
+.gt-rpm-wrap { height: 1.1em; margin-bottom: .4em; }
+.shift-lights { width: 100%; height: 100%; display: block; filter: drop-shadow(0 1px 2px #0009); }
+.gt-rpm-seg { fill: rgba(255, 255, 255, 0.24); }
+.gt-rpm-seg.is-on.base { fill: var(--gt-mint); }
+.gt-rpm-seg.is-on.amber { fill: var(--gt-amber); }
+.gt-rpm-seg.is-on.red, .gt-rpm-wrap.is-shift .is-on { fill: var(--gt-red); }
+.gt-drive-readouts, .gt-speed, .gt-gear-col { display: flex; align-items: flex-end; }
+.gt-drive-readouts { justify-content: center; gap: 1em; }
+.gt-speed { flex-direction: row-reverse; gap: .48em; }
+.gt-hud:not(.gt-style-classic) :is(#h-speed, #h-gear) {
+  width: auto;
+  height: auto;
+  aspect-ratio: auto;
+  padding: 0;
+  border: none;
+  background: none;
+  color: white;
+  font: italic 900 4.5em/.92 var(--font-display);
+  letter-spacing: -.035em;
+  font-variant-numeric: tabular-nums;
+}
+.gt-hud:not(.gt-style-classic) #h-speed { min-width: 1.63em; text-align: right; display: block; }
+.gt-hud:not(.gt-style-classic) #h-gear {
   display: grid;
-  justify-items: center;
-  gap: 0.3em;
+  place-items: center;
+  font-size: 3.05em;
+  width: 1.12em;
+  height: 1.17em;
+  border-radius: 0;
+  background: #f4f6f9;
+  clip-path: polygon(16% 0, 100% 0, 84% 100%, 0 100%);
+  color: #0a0b0e;
+  text-shadow: none;
+  transition: background-color 60ms linear, color 60ms linear;
 }
-
-.gt-bracket-track {
-  position: relative;
-  width: 0.62em;
-  height: 4.9em;
-  border-inline: 1.5px solid rgba(255, 255, 255, 0.56);
-  background: rgba(12, 18, 28, 0.42);
-  overflow: hidden;
+.gt-hud:not(.gt-style-classic) .gt-drive:has(.is-shift) #h-gear {
+  background: var(--gt-red);
+  color: #ffffff;
 }
-
-.gt-bracket-track::before,
-.gt-bracket-track::after {
-  content: '';
-  position: absolute;
-  left: 0;
-  right: 0;
-  height: 1px;
-  background: rgba(255, 255, 255, 0.62);
+.gt-gear-col { gap: .26em; align-items: start; }
+.gt-speed small, .gt-trans {
+  font: 800 .75em/1.1 var(--font-sans);
+  letter-spacing: .05em;
+  text-transform: uppercase;
 }
-.gt-bracket-track::before { top: 0; }
-.gt-bracket-track::after { bottom: 0; }
-
-.gt-pedal-fill-brk,
-.gt-pedal-fill-thr {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 0%;
-}
-.gt-pedal-fill-brk { background: linear-gradient(0deg, #e1283a, #ff6c76); }
-.gt-pedal-fill-thr { background: linear-gradient(0deg, #4ae8c0, #c8fb68); }
-
-.gt-pedal-icon {
-  width: 1.15em;
-  height: 1.15em;
-  color: rgba(244, 248, 255, 0.85);
-}
-.gt-pedal-icon svg { width: 100%; height: 100%; }
-
-.gt-drive {
-  position: relative;
-  padding: 0.95em 1.15em 0.55em;
-  border-top: 1px solid rgba(255, 255, 255, 0.48);
-  border-radius: 10px 10px 3px 3px;
-  background: linear-gradient(180deg, rgba(16, 22, 33, 0.72), rgba(8, 12, 20, 0.84));
-}
-
-.gt-rpm-wrap {
-  position: absolute;
-  top: 0.1em;
-  left: 0.6em;
-  right: 0.6em;
-  height: 1.15em;
-}
-
-.gt-rpm-arch {
-  display: block;
-  width: 100%;
-  height: 100%;
-}
-
-.gt-rpm-seg { fill: rgba(255, 255, 255, 0.16); }
-.gt-rpm-seg.is-on.base { fill: #f2f7ff; }
-.gt-rpm-seg.is-on.amber { fill: #ffba52; }
-.gt-rpm-seg.is-on.red { fill: #ff4254; }
-.gt-rpm-wrap.is-shift .gt-rpm-seg.is-on { fill: #ff3a48; }
-
+.gt-speed small { padding-bottom: .35em; white-space: nowrap; }
+.gt-trans { margin-top: .16em; white-space: nowrap; }
+.gt-pedal-wrap { display: grid; justify-items: center; gap: .35em; }
+.gt-bracket-track { width: .35em; height: 4em; position: relative; background: rgba(255, 255, 255, 0.22); overflow: hidden; }
+.gt-bracket-track i { position: absolute; inset: auto 0 0; }
+.gt-pedal-fill-brk { background: var(--gt-red); }
+.gt-pedal-fill-thr { background: #f4f6f9; }
+.gt-pedal-icon { font: 800 .68em/1 var(--font-sans); }
+.gt-drive-lamps { position: absolute; top: calc(100% + .25em); width: 100%; text-align: center; }
+.gt-lamp { font: 800 .75em/1 var(--font-sans); margin: 0 .4em; color: var(--gt-amber); }
+.gt-lamp:not(.is-on), .gt-auto-brake[hidden] { display: none; }
 .gt-auto-brake {
   position: absolute;
-  bottom: calc(100% + 0.45em);
+  bottom: calc(100% + .6em);
   left: 50%;
   transform: translateX(-50%);
   display: inline-flex;
-  align-items: center;
-  gap: 0.35em;
-  padding: 0.25em 0.6em;
-  border-radius: 2px;
-  background: rgba(18, 22, 30, 0.92);
-  border: 1px solid rgba(255, 186, 82, 0.55);
-  color: var(--gt-amber);
-  font: 800 0.72em/1 var(--font-sans);
-  letter-spacing: 0.08em;
+  gap: .4em;
+  color: #ffd077;
+  font: 850 .86em/1 var(--font-sans);
+  letter-spacing: .09em;
   white-space: nowrap;
 }
-.gt-auto-brake svg { width: 1.15em; height: 1.15em; }
-
-.gt-drive-readouts {
-  display: grid;
-  grid-template-columns: 1.35fr 0.9fr;
-  align-items: center;
-  gap: 0.5em;
-  margin-top: 0.2em;
-}
-
-.gt-speed {
-  display: flex;
-  flex-direction: column-reverse;
-  align-items: center;
-  gap: 0.2em;
-}
-
-.gt-gear-col {
-  display: flex;
-  align-items: baseline;
-  justify-content: center;
-  gap: 0.32em;
-  border-left: 1px solid rgba(255, 255, 255, 0.24);
-  padding-left: 0.45em;
-}
-
-.gt-hud:not(.gt-style-classic) :is(#h-speed, #h-gear) {
-  display: block;
-  width: auto;
-  aspect-ratio: auto;
-  border: 0;
-  background: none;
-  color: #fff;
-  font: 800 3.3em/0.92 var(--font-display);
-  letter-spacing: -0.025em;
-}
-
-.gt-hud:not(.gt-style-classic) #h-gear {
-  font-size: 3.65em;
-  color: #f8fbff;
-}
-
-.gt-speed small {
-  font: 650 0.72em/1 var(--font-sans);
-  letter-spacing: 0.08em;
-  color: rgba(235, 242, 252, 0.78);
-}
-
-.gt-trans {
-  font: 700 0.78em/1 var(--font-mono);
-  color: rgba(230, 238, 250, 0.75);
-}
-
-.gt-drive-lamps {
-  display: flex;
-  justify-content: center;
-  gap: 0.55em;
-  margin-top: 0.28em;
-}
-
-.gt-lamp {
-  font: 800 0.62em/1 var(--font-mono);
-  letter-spacing: 0.08em;
-  color: rgba(255, 255, 255, 0.22);
-}
-
-.gt-lamp.is-on { color: var(--gt-amber); }
-.gt-lamp[data-lamp="pit"].is-on { color: var(--gt-cyan); }
+.gt-auto-brake svg { width: 1em; height: 1em; }
 
 /* === Bottom-Right Inner: Electronics / Power Arc / G-Force === */
 .gt-right-cluster {
@@ -923,8 +709,8 @@
 @media (any-pointer: coarse) and (max-width: 720px), (any-pointer: coarse) and (max-height: 540px) {
   .gt-hud {
     --gt-action: 34px;
-    --gt-map: calc(clamp(56px, 14.5vw, 72px) * var(--hud-global-scale, 1));
-    --gt-mfd: calc(clamp(58px, 15vw, 72px) * var(--hud-global-scale, 1));
+    --gt-map: calc(clamp(82px, 23dvh, 108px) * var(--hud-global-scale, 1));
+    --gt-mfd: calc(clamp(76px, 21dvh, 96px) * var(--hud-global-scale, 1));
     --top: max(6px, env(safe-area-inset-top));
     --edge: max(8px, env(safe-area-inset-left), env(safe-area-inset-right));
     --base: max(8px, env(safe-area-inset-bottom));
@@ -934,54 +720,39 @@
   /* Keep the viewport bright and open on small screens */
   .gt-hud #hud-main::before {
     background:
-      linear-gradient(0deg, rgba(3, 7, 14, 0.34) 0%, transparent 16%),
-      linear-gradient(180deg, rgba(6, 12, 22, 0.22) 0%, transparent 14%);
+      radial-gradient(ellipse 46% 30% at 0% 0%, rgba(4, 5, 8, 0.54) 0%, transparent 100%),
+      linear-gradient(0deg, rgba(4, 5, 8, 0.48) 0%, transparent 22%),
+      linear-gradient(180deg, rgba(4, 5, 8, 0.36) 0%, transparent 18%);
   }
 
-  /* Top-left: compact inline POS / LAP + tight leaderboard */
+  /* Top-left: compact inline POS / LAP + standings positioned cleanly right of the larger track map */
   .gt-hud .hud-top-left {
     top: var(--top);
     left: var(--edge);
     gap: 4px;
-    max-width: 34vw;
+    max-width: none;
   }
   .gt-hud:not(.gt-style-classic) .mobile-race-summary {
     gap: 0.7em;
     min-height: 34px;
   }
-  .gt-hud:not(.gt-style-classic) #h-mobile-position-group {
-    grid-template-columns: 2.35em auto;
-    column-gap: 0.32em;
-  }
-  .gt-hud:not(.gt-style-classic) #h-mobile-position {
-    height: 1.48em;
-    font-size: 1.55em;
-  }
-  .gt-hud:not(.gt-style-classic) #h-mobile-position-group span {
-    font-size: 0.56em;
-    letter-spacing: 0.08em;
-  }
-  .gt-hud:not(.gt-style-classic) #h-mobile-position-total {
-    font-size: 0.95em;
-  }
-  .gt-hud:not(.gt-style-classic) .mobile-race-summary strong {
-    font-size: 1.42em;
-  }
-  .gt-hud:not(.gt-style-classic) .mobile-race-summary small {
-    font-size: 0.9em;
-  }
+  .gt-hud:not(.gt-style-classic) .mobile-race-summary strong { font-size: 1.85em; }
+  .gt-hud:not(.gt-style-classic) .mobile-race-summary small { font-size: 1em; }
+  .gt-hud:not(.gt-style-classic) .mobile-race-summary span { font-size: .78em; }
 
-  /* Tight 3-row standings without bulky liveries or gap bars */
+  /* Tight 3-row standings placed cleanly beside the bigger top-left track map */
   .gt-hud:not(.gt-style-classic) .hud-standings {
-    width: clamp(106px, 19vw, 142px);
+    width: clamp(106px, 18vw, 138px);
+    margin-left: calc(var(--gt-map) + 8px);
+    margin-top: 6px;
   }
   .gt-hud:not(.gt-style-classic) #h-standings-list {
     gap: 1px;
   }
   .gt-hud:not(.gt-style-classic) .standing-row {
     grid-template-columns: 1.5em minmax(0, 1fr) auto;
-    min-height: 15px;
-    font-size: 8.5px;
+    min-height: 17px;
+    font-size: 9.5px;
   }
   .gt-hud:not(.gt-style-classic) .standing-livery,
   .gt-hud:not(.gt-style-classic) .standing-gap {
@@ -1002,14 +773,14 @@
     gap: 2px;
   }
   .gt-hud .gt-clock-pill {
-    padding: 0.32em 0.8em;
+    padding: 0.32em 0.4em;
   }
   .gt-hud:not(.gt-style-classic) .hud-time {
-    font-size: 1.18em;
+    font-size: 1.52em;
   }
   .gt-hud .gt-clock-delta {
-    padding: 0.16em 0.45em;
-    font-size: 0.78em;
+    padding: 0.2em 0.5em;
+    font-size: 0.95em;
   }
   .gt-hud .hud-invalid {
     padding: 0.16em 0.42em;
@@ -1024,16 +795,17 @@
     gap: 4px;
   }
   .gt-hud:not(.gt-style-classic) .hud-actions button {
-    border-radius: 6px;
+    border-radius: 3px;
   }
   .gt-hud:not(.gt-style-classic) .hud-actions #hud-pause-btn {
     position: static;
   }
 
-  /* Right sky band: overview map & side-by-side compact MFD/radar (never touches bottom pedals) */
+  /* Top-left: bigger overview map beneath POS/LAP; Top-right: radar/MFD alone directly under actions */
   .gt-hud .gt-overview-wrap {
-    top: calc(var(--top) + var(--gt-action) + 6px);
-    right: var(--edge);
+    top: calc(var(--top) + 40px);
+    left: var(--edge);
+    right: auto;
     gap: 2px;
   }
   .gt-hud .gt-condition {
@@ -1042,21 +814,22 @@
   }
   .gt-hud .hud-mfd {
     top: calc(var(--top) + var(--gt-action) + 6px);
-    right: calc(var(--edge) + var(--gt-map) + 8px);
+    right: var(--edge);
     bottom: auto;
     gap: 2px;
   }
   .gt-hud .mfd-nav {
     width: 100%;
-    grid-template-columns: 1.35em minmax(0, 1fr) 1.35em;
+    grid-template-columns: 20px minmax(0, 1fr) 20px;
   }
   .gt-hud .mfd-nav button {
-    height: 1.45em;
-    font-size: 0.68em;
+    height: 22px;
+    font-size: 8px;
+    letter-spacing: 0.08em;
   }
   .gt-hud .mfd-arrow svg {
-    width: 0.95em;
-    height: 0.95em;
+    width: 11px;
+    height: 11px;
   }
 
   /* Hide heavy secondary desktop telemetry on phone */
@@ -1069,51 +842,17 @@
     display: none;
   }
 
-  /* Bottom-center: low-profile GT dash pod clear of car & touch banks */
   .gt-hud .gt-dash {
-    bottom: max(6px, calc(var(--touch-bottom, 12px) - 4px));
-    grid-template-columns: 0.95em clamp(114px, 22vw, 152px) 0.95em;
-    gap: 0.35em;
+    bottom: max(10px, var(--touch-bottom, 10px));
+    grid-template-columns: 4px 13.4em 4px;
+    gap: .45em;
   }
-  .gt-hud .gt-drive {
-    padding: 0.78em 0.65em 0.34em;
-    border-radius: 7px 7px 3px 3px;
-  }
-  .gt-hud .gt-rpm-wrap {
-    top: 0.08em;
-    left: 0.4em;
-    right: 0.4em;
-    height: 0.72em;
-  }
-  .gt-hud .gt-drive-readouts {
-    grid-template-columns: 1.25fr 0.8fr;
-    gap: 0.25em;
-    margin-top: 0.08em;
-  }
-  .gt-hud:not(.gt-style-classic) #h-speed {
-    font-size: 2.25em;
-  }
-  .gt-hud:not(.gt-style-classic) #h-gear {
-    font-size: 2.45em;
-  }
-  .gt-hud .gt-speed small {
-    font-size: 0.56em;
-  }
-  .gt-hud .gt-trans {
-    font-size: 0.62em;
-  }
-  .gt-hud .gt-bracket-track {
-    width: 0.42em;
-    height: 3.1em;
-  }
-  .gt-hud .gt-pedal-icon {
-    display: none;
-  }
-  .gt-hud .gt-auto-brake {
-    bottom: calc(100% + 4px);
-    padding: 2px 5px;
-    font-size: 0.62em;
-  }
+  .gt-hud .gt-rpm-wrap { height: .78em; margin-bottom: .25em; }
+  .gt-hud:not(.gt-style-classic) #h-speed { font-size: 3.55em; }
+  .gt-hud:not(.gt-style-classic) #h-gear { font-size: 2.65em; }
+  .gt-hud .gt-drive-readouts { gap: .55em; }
+  .gt-hud .gt-bracket-track { height: 2.8em; width: 3px; }
+  .gt-hud .gt-pedal-icon { display: none; }
 
   /* Compact alerts directly above dash pod */
   .gt-hud .gt-alerts {
@@ -1125,11 +864,11 @@
     font-size: 9px;
   }
 
-  /* Pit controls & radio tucked below map */
+  /* Pit controls & radio tucked cleanly below the single top-right radar/MFD */
   .gt-hud:not(.gt-style-classic) .hud-top-right {
-    top: calc(var(--top) + var(--gt-action) + var(--gt-map) + 22px);
+    top: calc(var(--top) + var(--gt-action) + var(--gt-mfd) + 34px);
     right: var(--edge);
-    max-width: min(40vw, 152px);
+    max-width: min(40vw, 156px);
     gap: 4px;
   }
   .gt-hud .hud-pit-controls :is(select, .btn) {
@@ -1152,15 +891,15 @@
   }
 }
 
-/* Portrait phone layout (e.g. 390x844 / 360x740): clean vertical separation, wide open center */
+/* Portrait phone layout (e.g. 390x844 / 360x740): bigger top-left map, clean right radar */
 @media (any-pointer: coarse) and (orientation: portrait) and (max-width: 720px) {
   .gt-hud {
     --gt-action: 32px;
-    --gt-map: calc(64px * var(--hud-global-scale, 1));
-    --gt-mfd: calc(68px * var(--hud-global-scale, 1));
+    --gt-map: calc(96px * var(--hud-global-scale, 1));
+    --gt-mfd: calc(82px * var(--hud-global-scale, 1));
   }
   .gt-hud .hud-top-left {
-    max-width: 42vw;
+    max-width: 44vw;
     gap: 6px;
   }
   /* Keep compact clock pill cleanly centered between top-left POS/LAP and top-right buttons */
@@ -1171,33 +910,36 @@
     padding: 0.28em 0.58em;
   }
   .gt-hud:not(.gt-style-classic) .hud-time {
-    font-size: 1.04em;
+    font-size: 1.34em;
   }
   .gt-hud .gt-overview-wrap {
-    top: calc(var(--top) + var(--gt-action) + 8px);
-    right: var(--edge);
+    top: calc(var(--top) + 42px);
+    left: var(--edge);
+    right: auto;
   }
   .gt-hud .hud-mfd {
-    top: calc(var(--top) + var(--gt-action) + var(--gt-map) + 28px);
+    top: calc(var(--top) + var(--gt-action) + 8px);
     right: var(--edge);
     bottom: auto;
   }
   .gt-hud:not(.gt-style-classic) .hud-standings {
     width: min(42vw, 152px);
+    margin-left: 0;
+    margin-top: calc(var(--gt-map) + 22px);
   }
   .gt-hud:not(.gt-style-classic) #h-standings-list .standing-row:nth-child(n + 5):not(.standing-player) {
     display: none;
   }
   .gt-hud:not(.gt-style-classic) .hud-top-right {
-    top: calc(var(--top) + var(--gt-action) + var(--gt-map) + var(--gt-mfd) + 54px);
+    top: calc(var(--top) + var(--gt-action) + var(--gt-mfd) + 36px);
     right: var(--edge);
     max-width: 46vw;
   }
   .gt-hud .gt-dash {
-    bottom: calc(var(--touch-bottom, 16px) + var(--touch-steer-size, 64px) + var(--touch-rail-size, 44px) + 18px);
-    grid-template-columns: 1.05em 146px 1.05em;
+    bottom: calc(var(--touch-bottom, 16px) + var(--touch-pedal-height, 104px) + 18px);
+    grid-template-columns: 4px 13.5em 4px;
   }
   .gt-hud .gt-alerts {
-    bottom: calc(var(--touch-bottom, 16px) + var(--touch-steer-size, 64px) + var(--touch-rail-size, 44px) + 74px);
+    bottom: calc(var(--touch-bottom, 16px) + var(--touch-pedal-height, 104px) + 74px);
   }
 }

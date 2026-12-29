@@ -385,7 +385,7 @@ describe('Real-time broadcast turf shader', () => {
     }
   });
 
-  it('omits woodland, generated forest, and Monaco palm trees across built scenes', () => {
+  it('renders generated woodland without legacy shells or cone palms', () => {
     const origDoc = globalThis.document;
     const fakeCtx = new Proxy({
       fillStyle: '', strokeStyle: '', lineWidth: 1, lineCap: '', lineJoin: '', globalCompositeOperation: '',
@@ -413,28 +413,27 @@ describe('Real-time broadcast turf shader', () => {
       }, undefined, dummy, new THREE.Color(1, 1, 1));
       const names: string[] = [];
       built.root.traverse(obj => { if (obj.name) names.push(obj.name); });
+      expect(names).toContain('Layered woodland');
       expect(names).not.toContain('Circuit woodland');
       expect(names).not.toContain('Forest shells');
       expect(names).not.toContain('Forest edge trees');
 
       built.dispose();
-      const monaco = DISTRICT_CIRCUITS.find(c => c.id === 'district-04')!;
-      const env = buildCircuitEnvironment(monaco.createTrack(), monaco.landscape, () => 0);
-      const island = env.getObjectByName('Monaco Fairmont Hairpin island');
-      expect(island).toBeDefined();
+      const marina = DISTRICT_CIRCUITS.find(c => c.id === 'district-12')!;
+      const env = buildCircuitEnvironment(marina.createTrack(), marina.landscape, () => 0);
       let coneCount = 0;
-      island!.traverse(obj => {
+      env.traverse(obj => {
         if (obj instanceof THREE.Mesh && obj.geometry instanceof THREE.ConeGeometry) coneCount++;
       });
       expect(coneCount).toBe(0);
 
       // Background/hospitality buildings and Spielberg crowd are removed while grandstands/race props remain.
-      const monacoBuilt = buildMappedTrackside(monaco.createTrack(), {
+      const marinaBuilt = buildMappedTrackside(marina.createTrack(), {
         group: new THREE.Group(), sampleSurface: () => false, heightAt: () => 0,
-      }, { ...monaco.landscape, buildings: [[20, 20, 12, 12, 24, 0]] });
-      expect(monacoBuilt.group.getObjectByName('Textured district facades')).toBeUndefined();
-      expect(monacoBuilt.group.getObjectByName('District building roofs')).toBeUndefined();
-      expect(monacoBuilt.group.getObjectByName('Mapped building')).toBeUndefined();
+      }, { ...marina.landscape, buildings: [[20, 20, 12, 12, 24, 0]] });
+      expect(marinaBuilt.group.getObjectByName('Textured district facades')).toBeUndefined();
+      expect(marinaBuilt.group.getObjectByName('District building roofs')).toBeUndefined();
+      expect(marinaBuilt.group.getObjectByName('Mapped building')).toBeUndefined();
 
       const rbr = MAPPED_CIRCUITS.find(c => c.id === 'red-bull-ring')!;
       const rbrBuilt = buildMappedTrackside(rbr.createTrack(), {

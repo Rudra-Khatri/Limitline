@@ -2,7 +2,7 @@
   grid-template: minmax(0, 1fr) auto / min(370px, 35vw) minmax(0, 1fr);
   gap: 12px;
   padding: clamp(10px, 2vw, 28px);
-  background: #081012;
+  background: #0a0b0e;
   isolation: isolate;
 }
 .video-mode.modal-backdrop { background: transparent; }
@@ -12,8 +12,8 @@
 .video-mode .photo-actions { justify-content: space-between; }
 .video-mode :is(button,select,a) { font-weight: 700; }
 .video-mode select {
-  background: #243438;
-  border: 1px solid #455856;
+  background: #1a1e26;
+  border: 1px solid rgba(255, 255, 255, 0.16);
   color: var(--photo-ink);
   padding: 8px;
   min-width: 0;
@@ -26,7 +26,7 @@
   grid-template-columns: 64px 1fr auto;
   align-items: center;
   gap: 12px;
-  background: #152226;
+  background: #111318;
   padding: 10px 14px;
   font: 600 12px var(--font-mono);
 }

@@ -1,14 +1,16 @@
+import { reviewLayout, bendColors } from './layoutReview';
 import { isBoard, circuitAsset, corridorBlocker, isStand } from '../track/circuitAssets';
 import { planSceneryRow, type RowSettings, type RowPreview } from './sceneryRows';
-import { pavementConflict } from './clearance';
+import { elevationProfile, layerRail } from './workspace';
 import './studio.css';
 import { clamp } from '../core/math';
 import type { Vec3 } from '../core/types';
 import { lapFraction, type StudioKerb } from '../track/kerbs';
-import { MAPPED_CIRCUITS, type MappedCircuitId } from '../track/mappedCircuits';
+import type { LineKind, StudioLine } from '../track/trackLines';
+import { CIRCUIT_CATALOG, type MappedCircuitId } from '../track/mappedCircuits';
 import { originalSceneryTransform, venueSceneryItems, woodlandId, woodlandTransform, type VenueSceneryItem } from '../track/spaTrackside';
 import { loadMappedWoodland } from '../track/spaTerrain';
-import type { TrackSpline } from '../track/trackSpline';
+import { PIT_BOX_OFFSET, type TrackSpline } from '../track/trackSpline';
 import { escapeHtml } from '../ui/html';
 import { assetAccept, assetsFromFiles, describeAsset, scenery, StudioModels } from './assets';
 import { StudioMap, type MapPoint, type MapScenery, type ScenerySelection, type StudioSelection, type StudioTool } from './map';
@@ -27,16 +29,18 @@ import { propBuildingSite, propTreeRadius, sceneryLayout, treeClearance, venueBu
 import { pitEditorInspector, pitEditorSidebar, pitFields, pitPointName, type PitAnchor, type PitNumberField } from './pitEditor';
 import { parallelPitDefaults, venuePitDefaults, type StudioGarageStyle, type StudioPit } from './pitLane';
 import {
-  defaultPitControls, offsetPitPath, pitControlBase, pitControlOffset, pitControlPosition, pitJoin,
+  defaultPitControls, offsetPitPath, pitControlBase, pitControlOffset, pitControlPosition, pitJoin, pitHandle,
   type PitControl, type PitPath,
 } from './pitRoute';
-import { kerbAt, kerbStation, renderGrassInspector, renderKerbInspector, renderKerbList } from './surfaceTools';
+import { kerbAt, kerbStation, renderGrassInspector, renderKerbInspector, renderKerbList, renderLineInspector, renderLineList } from './surfaceTools';
 import { brushCells, initialGrassBrush, MAX_GRASS_CELLS, paintGrassCell, type GrassBrush } from './grassBrush';
 import {
-  buildStudioTrack, fitPit, createProject, createVenueProject, editableKerbs, loadStudioLibrary, MAX_POINTS, MAX_PROPS, MIN_ROAD_POINTS, roadPoint,
+  buildStudioTrack, fitPit, createProject, createVenueProject, editableKerbs, loadStudioLibrary, MAX_POINTS, MAX_PROPS, MIN_ROAD_POINTS, roadPoint, withinLengthLimit,
   saveStudioLibrary, studioId, validateLayout, WORLD_LIMIT,
   type StudioLibrary, type StudioProject, type StudioProp, type StudioTemplate,
 } from './project';
+import { exportRoadCsv, importRoadCsv } from './survey';
+import { exportTrackJson, importTrackJson } from './trackJson';
 
 const formatNumber = new Intl.NumberFormat();
 const labelNumber = (label: string, name: string, value: number, min: number, max: number, step = 1) =>
@@ -46,6 +50,33 @@ const content = `
   <header class="studio-header">
     <button data-action="exit" class="studio-back" title="Return to the showroom">← <span>Showroom</span></button>
     <div class="studio-title"><h1 id="studio-title">Track Editor</h1><span>LIMITLINE</span></div>
+    <details class="studio-menu"><summary>Projects ▾</summary>
+      <div class="studio-section studio-projects">
+        <label for="studio-project">My projects</label>
+        <select id="studio-project" aria-label="Saved track projects"></select>
+        <div class="studio-project-actions">
+          <select id="studio-template" aria-label="New track template">
+            <option value="blank">Blank layout</option><option value="club">Club circuit</option><option value="technical">Technical circuit</option>
+            <option value="oval">Banked speedway</option><option value="coastal">Coastal ridge</option>
+          </select><button data-action="new" title="Create track">New</button>
+        </div>
+        <label for="studio-venue">Built-in circuits · ${CIRCUIT_CATALOG.length}</label>
+        <div class="studio-project-actions">
+          <select id="studio-venue" aria-label="Built-in circuit to edit">
+            ${CIRCUIT_CATALOG.map(venue => `<option value="${venue.id}">${venue.shortName} · ${(venue.lengthM/1000).toFixed(3)} km</option>`).join('')}
+          </select><button data-action="edit-venue" title="Create an editable copy of the built-in circuit">Edit copy</button>
+        </div>
+        <div class="studio-project-actions">
+          <button data-action="export-json" title="Download this track as compact JSON">Export JSON</button>
+          <button data-action="export-csv" title="Download road stations in local metres only">Road CSV</button>
+        </div>
+        <div class="studio-project-actions">
+          <button data-action="import-json" title="Import a project or road stations as a new circuit">Import JSON or CSV</button>
+        </div>
+        <div class="studio-project-actions"><button data-action="duplicate-project">Duplicate</button>
+        <button data-action="delete-project" class="studio-danger">Delete project</button></div>
+      </div>
+    </details>
     <div class="studio-title-field">
       <label for="studio-name">Track name</label>
       <input id="studio-name" type="text" maxlength="60" autocomplete="off" aria-label="Track name">
@@ -58,31 +89,7 @@ const content = `
   </header>
   <div class="studio-body">
     <aside class="studio-library" aria-label="Projects and assets">
-      <div class="studio-section studio-projects">
-        <label for="studio-project">Projects</label>
-        <select id="studio-project" aria-label="Saved track projects"></select>
-        <div class="studio-project-actions">
-          <select id="studio-template" aria-label="New track template">
-            <option value="blank">Blank layout</option><option value="club">Club circuit</option><option value="technical">Technical circuit</option>
-            <option value="oval">Banked speedway</option><option value="coastal">Coastal ridge</option>
-          </select><button data-action="new" title="Create track">New</button>
-        </div>
-        <div class="studio-project-actions">
-          <select id="studio-venue" aria-label="Built-in circuit to edit">
-            ${MAPPED_CIRCUITS.map(venue => `<option value="${venue.id}">${venue.shortName}</option>`).join('')}
-          </select><button data-action="edit-venue" title="Create an editable copy of the built-in circuit">Edit copy</button>
-        </div>
-      </div>
-      <div class="studio-sidebar-tabs" aria-label="Editor layers">
-        <button data-action="road-panel" aria-pressed="true">Road</button>
-        <button data-action="kerb-panel" aria-pressed="false">Kerbs</button>
-        <button data-action="pit-panel" aria-pressed="false">Pits</button>
-        <button data-action="grass-panel" aria-pressed="false">Grass</button>
-        <button data-action="forest-panel" aria-pressed="false">Forest</button>
-        <button data-action="scenery-panel" aria-pressed="false">Scenery</button>
-        <button data-action="reference-panel" aria-pressed="false">Reference</button>
-      </div>
-      <div class="studio-sidebar-content"></div>
+      <nav class="studio-sidebar-tabs" aria-label="Editor layers">${layerRail}</nav>
     </aside>
     <main class="studio-workspace" aria-label="Circuit drawing workspace">
       <div class="studio-toolbar">
@@ -91,18 +98,13 @@ const content = `
           <button data-tool="road" aria-pressed="false" title="Draw road (R)"><span aria-hidden="true">⎯</span> Draw road</button>
           <button data-tool="prop" aria-pressed="false" title="Place scenery (A)"><span aria-hidden="true">＋</span> Place scenery</button>
         </div>
-        <div class="studio-tool-group studio-views" aria-label="Workspace view">
-          <button data-action="view-map" aria-pressed="true">Map</button>
-          <button data-action="view-3d" aria-pressed="false">3D</button>
-        </div>
-      </div>
       <div class="studio-transform-bar" aria-label="Transform tools">
-        <div class="studio-tool-group">
+        <div class="studio-tool-group" data-transforms>
           <button data-transform="translate" title="Move (G)">Move</button>
           <button data-transform="rotate" title="Rotate (E)">Rotate</button>
           <button data-transform="scale" title="Scale (S)">Scale</button>
         </div>
-        <div class="studio-tool-group studio-snapping" aria-label="Snapping">
+        <details class="studio-menu"><summary>Snap ▾</summary><div class="studio-tool-group studio-snapping" aria-label="Snapping">
           <label class="studio-snap">Grid <select id="studio-snap" aria-label="Grid snap">
             <option value="0">Off</option><option value="-1" selected>Auto</option><option value="0.25">0.25 m</option>
             <option value="1">1 m</option><option value="5">5 m</option><option value="10">10 m</option><option value="25">25 m</option>
@@ -111,11 +113,22 @@ const content = `
             <option value="auto">Auto</option><option value="center">Center</option><option value="edge">Edge</option><option value="off">Off</option>
           </select></label>
         </div>
-        <button data-action="frame-selection" title="Frame selection (F)">Frame selection</button>
+        </details><button data-action="frame-selection" title="Frame selection (F)">Frame</button>
+      </div>
+        <button data-action="focus" title="Hide panels for focused editing. Escape restores them." aria-pressed="false">Focus</button>
+        <div class="studio-tool-group studio-views" aria-label="Workspace view">
+          <button data-action="view-map" aria-pressed="true">Map</button>
+          <button data-action="view-3d" aria-pressed="false">3D</button>
+        </div>
       </div>
       <div class="studio-stage">
         <canvas class="studio-map" aria-label="Track layout map"></canvas>
         <div class="studio-preview" hidden></div>
+        <details class="studio-review" hidden open>
+          <summary>Layout estimates · /100</summary>
+          <div class="studio-scores"></div>
+          <label><input type="checkbox" checked> Corner difficulty ${['Easy','Medium','Hard'].map((v,i)=>`<b style="color:${bendColors[i]}">${v}</b>`).join('')}</label>
+        </details>
         <div class="studio-map-label"><span aria-hidden="true">↑</span> N</div>
         <div class="studio-view-controls" aria-label="View controls">
           <button data-action="zoom-in" title="Zoom in" aria-label="Zoom in">+</button>
@@ -131,6 +144,8 @@ const content = `
       </div>
     </main>
     <aside class="studio-inspector" aria-label="Inspector">
+      <div class="studio-dock-top"><strong></strong><button data-action="close-panel" aria-label="Hide properties">×</button></div>
+      <div class="studio-sidebar-content"></div>
       <div class="studio-inspector-content"></div>
     </aside>
   </div>
@@ -141,6 +156,7 @@ const content = `
   </footer>
   <input id="studio-files" type="file" accept="${assetAccept}" multiple hidden>
   <input id="studio-reference-file" type="file" accept="image/png,image/jpeg,image/webp,image/avif,image/bmp" hidden>
+  <input id="studio-json-file" type="file" accept=".json,.csv,application/json,text/csv" hidden>
 `;
 
 interface Drag {
@@ -148,14 +164,15 @@ interface Drag {
   lastX: number;
   lastY: number;
   origin: MapPoint;
-  mode: 'pan' | 'move' | 'click' | 'grass' | 'kerb' | 'pit-point';
+  mode: 'pan' | 'move' | 'click' | 'grass' | 'kerb' | 'line-point' | 'pit-point';
   selection?: StudioSelection;
   handle?: StudioHandle;
   original?: SceneryTransform;
   angle?: number;
   before?: StudioProject;
-  kerb?: { original: StudioKerb; at: number; handle?: 'start' | 'end' };
-  pitPoint?: { at: number; position: Vec3 };
+  kerb?: { original: StudioKerb; at: number; handle?: 'start' | 'end' | 'width' };
+  linePoint?: { id: string; index: number };
+  pitPoint?: { at: number; position: Vec3; handle?: ReturnType<typeof pitHandle> };
 }
 
 interface EditorOptions {
@@ -183,7 +200,9 @@ class StudioEditor {
   private row: RowSettings = { count: 1, gap: 1, setback: 3, follow: true };
   private ghosts?: RowPreview[];
   private tool: StudioTool = 'select';
-  private panel: 'road' | 'pit' | 'scenery' | 'kerb' | 'grass' | 'forest' | 'reference' = 'road';
+  private panel: 'road' | 'pit' | 'scenery' | 'kerb' | 'line' | 'grass' | 'forest' | 'reference' = 'road';
+  private draftedLine?: StudioLine;
+  private linePreset: { kind: LineKind; color: StudioLine['color']; width: number } = { kind: 'solid', color: 'white', width: 0.18 };
   private presets?: ReferencePreset[];
   private referenceImage?: ImageBitmap;
   private referenceBlob?: Blob;
@@ -212,7 +231,6 @@ class StudioEditor {
   private snapMarker?: SnapMarker;
   private kerbStart?: StudioKerb;
   private kerbPick?: 'start' | 'end' | 'move';
-  private dragFrame = 0;
   private spaceHeld = false;
   private issue?: string;
   private pending?: { before: StudioProject; selection?: StudioSelection };
@@ -227,6 +245,7 @@ class StudioEditor {
     private readonly options: EditorOptions, private persisted: boolean) {
     if (options.openPits) this.panel = 'pit';
     this.root.innerHTML = content;
+    this.q('.studio-inspector').hidden = !options.openPits;
     this.root.classList.add('track-studio');
     this.root.setAttribute('aria-labelledby', 'studio-title');
     this.models = new StudioModels(library.assets);
@@ -237,6 +256,11 @@ class StudioEditor {
     });
     this.awaitingFit = true;
     const { signal } = this.eventListeners;
+    this.root.addEventListener('pointerdown', event => {
+      for (const menu of this.root.querySelectorAll<HTMLDetailsElement>('.studio-menu[open]')) {
+        if (!menu.contains(event.target as Node)) menu.open = false;
+      }
+    }, {signal});
     this.root.addEventListener('click', this.click, { signal });
     this.root.addEventListener('change', this.change, { signal });
     this.root.addEventListener('input', this.input, { signal });
@@ -252,6 +276,7 @@ class StudioEditor {
       event.preventDefault();
       event.returnValue = '';
     }, { signal });
+    this.q('.studio-review input').addEventListener('change', () => this.drawMap());
     const canvas = this.map.canvas;
     canvas.addEventListener('pointerdown', this.pointerDown, { signal });
     canvas.addEventListener('pointermove', this.pointerMove, { signal });
@@ -295,6 +320,12 @@ class StudioEditor {
     return selection?.type === 'pit-point' ? this.pitPoints.find(point => point.at === selection.at) : undefined;
   }
 
+  private curveHandle() {
+    const point = this.selectedPitPoint;
+    if (!point || !this.pitBase || this.panel !== 'pit' || this.pitAnchor || this.addingPitPoint) return;
+    return pitHandle(this.pitBase, point, this.map.metresFor(58));
+  }
+
   private pitMapPoints() {
     return this.pitBase ? this.pitPoints.map(point => ({ ...pitControlPosition(this.pitBase!, point), at: point.at })) : [];
   }
@@ -304,6 +335,23 @@ class StudioEditor {
   private get selectedKerb(): StudioKerb | undefined {
     const selection = this.selection;
     return selection?.type === 'kerb' ? this.kerbs.find(kerb => kerb.id === selection.id) : undefined;
+  }
+
+  private get lines(): StudioLine[] { return this.project.lines ?? []; }
+
+  private get lineIndex() {
+    return this.selection?.type === 'line' ? this.selection.index ?? 0 : 0;
+  }
+
+  private get previewLines() {
+    const draft = this.draftedLine;
+    return draft ? [...this.lines.filter(l => l.id !== draft.id), draft] : this.lines;
+  }
+
+  private get selectedLine(): StudioLine | undefined {
+    if (this.draftedLine) return this.draftedLine;
+    const selection = this.selection;
+    return selection?.type === 'line' ? this.lines.find(line => line.id === selection.id) : undefined;
   }
 
   private sceneryTransform(selection = this.selection): SceneryTransform | undefined {
@@ -342,6 +390,7 @@ class StudioEditor {
 
   private mapScenery(): MapScenery[] {
     const items: MapScenery[] = [];
+    if (this.panel !== 'scenery') return items;
     if (this.trees) {
       const dense = this.map.metresFor(1) <= 2.15;
       const selectedTree = this.selection?.type === 'venue' ? this.treeIndex(this.selection.id) : undefined;
@@ -352,7 +401,7 @@ class StudioEditor {
         if (edit === null) continue;
         const transform = edit ?? woodlandTransform(this.trees, i);
         if (i !== selectedTree && !this.map.shows(transform)) continue;
-        const overlap = treeClearance(transform.x, transform.z, forestCrownRadius(this.trees, i, edit), this.scenerySites.buildings);
+        const overlap = treeClearance(transform.x, transform.z, forestCrownRadius(this.trees, i, edit), this.scenerySites.buildings, this.track);
         if (overlap && !edit) continue;
         const height = this.trees[i + 3];
         items.push({ selection: { type: 'venue', id }, transform, angle: 0,
@@ -378,7 +427,6 @@ class StudioEditor {
     if (this.closed) return;
     this.closed = true;
     this.eventListeners.abort();
-    cancelAnimationFrame(this.dragFrame);
     this.preview?.dispose();
     this.referenceImage?.close();
     this.map.dispose();
@@ -408,6 +456,8 @@ class StudioEditor {
     if (testPits) testPits.disabled = this.busy || Boolean(this.issue) || !this.track?.pitLane.boxes;
   }
 
+  private review?: ReturnType<typeof reviewLayout>;
+
   private rebuildTrack(): void {
     const points = this.project.points;
     const distinct = points.every((point, i) => {
@@ -415,16 +465,22 @@ class StudioEditor {
       return Math.hypot(point.x - next.x, point.z - next.z) > 0.2;
     });
     this.pitBase = undefined;
-    this.track = points.length >= MIN_ROAD_POINTS && distinct
+    this.track = points.length >= MIN_ROAD_POINTS && distinct && withinLengthLimit(points)
       ? buildStudioTrack(this.project, path => { this.pitBase = path; }) : undefined;
+    const review = this.review = this.track && reviewLayout(this.track);
+    this.q('.studio-review').hidden = !review || this.view === '3d';
+    if (review) this.q('.studio-scores').innerHTML = `
+      <span title="Road width, passing opportunities and cornering score">Raceability <strong>${review.raceability}</strong></span>
+      <span title="Mix of corner radii and smoothness of curvature changes">Cornering <strong>${review.cornering}</strong></span>
+      <span title="Wide straights over 100 m leading into braking zones per lap distance">Overtaking <strong>${review.overtaking}</strong></span>`;
     this.defaultPitPoints = this.pitBase ? defaultPitControls(this.pitBase) : [];
     this.autoKerbs = this.track && !this.project.kerbs ? editableKerbs(this.track) : [];
-    const venue = MAPPED_CIRCUITS.find(circuit => circuit.id === this.project.source);
-    this.venueItems = this.track && venue ? venueSceneryItems(this.track, venue.landscape) : [];
+    const venue = CIRCUIT_CATALOG.find(circuit => circuit.id === this.project.source);
+    this.venueItems = this.track && venue ? venueSceneryItems(this.track, venue.landscape, true) : [];
     this.loadVenueWoodland();
   }
 
-  private update(rebuild = true): void {
+  private update(rebuild = true, paintOnly = false): void {
     if (rebuild) this.rebuildTrack();
     const edit = this.pending;
     this.pending = undefined;
@@ -460,6 +516,14 @@ class StudioEditor {
         this.status = '';
       }
     }
+    if (paintOnly) {
+      this.drawMap();
+      this.renderPanels();
+      this.updateStatus();
+      this.syncPreviewTool();
+      if (this.view === '3d') this.preview?.renderLines(this.track, this.previewLines);
+      return;
+    }
     this.loadReference();
     this.loadVenueWoodland();
     this.refreshScenerySites();
@@ -478,15 +542,21 @@ class StudioEditor {
   }
 
   private renderPreview(): void {
-    if (this.view === '3d') void this.preview?.render(this.project, this.track, this.models, this.scenerySites)
+    if (this.view === '3d') void this.preview?.render(this.project, this.track, this.models, this.scenerySites, this.previewLines)
       .catch(error => { if (!this.closed) this.setMessage(String(error.message ?? error)); });
   }
 
   private drawMap(): void {
     if (this.view === 'map') this.map.draw(this.project, this.mapScenery(), this.track, this.selection,
       this.pitAnchor || this.addingPitPoint || this.calibration ? 'road' : this.tool, this.cursor, this.transformMode, this.gridStep(), {
+        bands: this.q<HTMLInputElement>('.studio-review input').checked ? this.review?.bands : undefined,
+        movingPoint: this.drag?.selection?.type === 'road' && this.drag.before ? this.drag.selection.index : undefined,
+        roadHandles: this.panel === 'road',
         kerbs: this.panel === 'kerb' || this.project.kerbs ? this.kerbs : undefined,
+        lines: this.lines.length ? this.lines : undefined,
+        draftedLine: this.draftedLine,
         drafted: this.draftedKerb, brush: this.tool === 'grass' ? this.brush : undefined,
+        curveHandle: this.curveHandle(),
         pitPoints: this.panel === 'pit' ? this.pitMapPoints() : undefined,
         pitDraft: this.pitDraft && this.pitBase ? offsetPitPath(this.pitBase, this.pitDraft) : undefined,
         ghosts: this.tool === 'prop' ? this.ghosts : undefined,
@@ -503,7 +573,7 @@ class StudioEditor {
     if (!settings || !track) return;
     const props = JSON.stringify(this.scenerySites.buildings.map(site => site.outline));
     if (this.forestMap?.track !== track || this.forestMap.settings !== settings || this.forestMap.props !== props) {
-      const forest = forestSites(track, settings);
+      const forest = forestSites(track, settings, this.project.props);
       const sites: number[] = [];
       for (let i = 0; i < forest.length; i += 5) {
         if (!treeClearance(forest[i], forest[i + 2], forestCrownRadius(forest, i), this.scenerySites.buildings)) {
@@ -563,11 +633,18 @@ class StudioEditor {
   }
 
   private get placingOnSurface(): boolean {
-    return this.tool === 'prop' || this.tool === 'road' || this.tool === 'kerb' ||
+    return this.tool === 'prop' || this.tool === 'road' || this.tool === 'kerb' || this.tool === 'line' ||
       Boolean(this.pitAnchor || this.addingPitPoint || this.kerbPick);
   }
 
   private previewNodes(): PreviewNode[] {
+    if (this.panel === 'line' && this.selectedLine && this.track) {
+      const line = this.selectedLine;
+      return line.points.map(({x,z},index) => ({
+        selection: {type:'line', id:line.id, index}, label: String(index+1),
+        position: {x,z,y:this.track!.queryVisualGround(x,z).groundY},
+      }));
+    }
     if (this.placingOnSurface || this.tool !== 'select') return [];
     if (this.panel === 'pit') return this.pitMapPoints().map(({ at, ...position }, index) => ({
       selection: { type: 'pit-point', at }, position, label: pitPointName(at, index),
@@ -598,9 +675,17 @@ class StudioEditor {
     this.root.querySelectorAll<HTMLButtonElement>('[data-tool]').forEach(button => {
       button.setAttribute('aria-pressed', String(button.dataset.tool === this.tool));
     });
-    for (const panel of ['road', 'pit', 'scenery', 'kerb', 'grass', 'forest', 'reference'] as const) {
+    for (const panel of ['road', 'pit', 'scenery', 'kerb', 'line', 'grass', 'forest', 'reference'] as const) {
       this.q(`[data-action="${panel}-panel"]`).setAttribute('aria-pressed', String(this.panel === panel));
     }
+    const dock = this.q('.studio-inspector');
+    if (!this.drag && (selection || this.panel !== dock.dataset.layer || this.tool !== 'select')) dock.hidden = false;
+    if (!dock.dataset.layer && this.panel === 'road' && !selection && this.tool === 'select') dock.hidden = true;
+    if (dock.dataset.layer !== this.panel) dock.scrollTop = 0;
+    dock.dataset.layer = this.panel;
+    this.q('.studio-dock-top strong').textContent = this.q(`[data-action="${this.panel}-panel"]`).textContent!.trim();
+    this.q('[data-tool="road"]').hidden = this.panel !== 'road';
+    this.q('[data-tool="prop"]').hidden = this.panel !== 'scenery';
     const sidebar = this.q('.studio-sidebar-content');
     const scroll = sidebar.scrollTop;
     const venueOpen = sidebar.querySelector<HTMLDetailsElement>('.studio-venue-list')?.open;
@@ -618,17 +703,19 @@ class StudioEditor {
         </select></label>
         <div class="studio-list-heading"><span>Asphalt finish</span></div>
         <div class="studio-finishes">${['fresh','race','weathered'].map(f => `<button data-finish="${f}" aria-pressed="${(project.finish ?? 'race') === f}"><i></i>${f === 'weathered' ? 'Worn' : f === 'fresh' ? 'Fresh' : 'Race'}</button>`).join('')}</div>
-        <div class="studio-list-heading"><span>Control points</span><span>${project.points.length}</span></div>
-        <div class="studio-list">${project.points.map((point, index) =>
-          `<button data-point="${index}" aria-pressed="${selection?.type === 'road' && selection.index === index}"><i class="studio-point-icon"></i>
-            <span>${index === 0 ? 'Start / finish' : `Point ${index + 1}`}</span><small>${Number(point.y.toFixed(1))} m</small></button>`).join('')}</div>
-        ${project.points.length ? '' : '<p class="studio-empty">Use Draw road to add points on the map.</p>'}`;
+        ${this.track ? elevationProfile(this.track) : ''}
+        ${project.points.length ? `<label class="studio-field"><span>Jump to point · ${project.points.length} total</span>
+          <input id="studio-jump" type="number" min="1" max="${project.points.length}" step="1" placeholder="Point number"></label>` : '<p class="studio-empty">Use Draw road to add points on the map.</p>'}
+        <button class="studio-import" data-action="reverse" ${project.points.length < 2 ? 'disabled' : ''}>Reverse direction</button>`;
     } else if (this.panel === 'pit') {
       sidebar.innerHTML = pitEditorSidebar(project, this.pit, this.track, this.pitPoints,
         this.selectedPitPoint?.at, this.addingPitPoint);
     } else if (this.panel === 'kerb') {
       sidebar.innerHTML = this.track ? renderKerbList(this.kerbs, this.track.totalLength, this.selectedKerb?.id) :
         '<p class="studio-empty">Draw a closed road to add kerbs.</p>';
+    } else if (this.panel === 'line') {
+      sidebar.innerHTML = this.track ? renderLineList(this.lines, this.selectedLine?.id) :
+        '<p class="studio-empty">Draw a closed road to paint lines.</p>';
     } else if (this.panel === 'grass') {
       sidebar.innerHTML = this.track ? '<p class="studio-empty">Drag the brush over the ground in Map or 3D. Each stroke can be undone. Asphalt, kerbs and pit pavement stay clear.</p>' :
         '<p class="studio-empty">Draw a closed road to prepare the ground for painting.</p>';
@@ -692,13 +779,20 @@ class StudioEditor {
       if (list && venueOpen) list.open = true;
     }
     sidebar.scrollTop = scroll;
+    if (this.panel === 'road' && selection?.type === 'road' || this.panel === 'pit' && this.selectedPitPoint ||
+        this.panel === 'kerb' && this.selectedKerb || this.panel === 'line' && this.selectedLine) {
+      sidebar.innerHTML = '<details><summary>Layer settings</summary>' + sidebar.innerHTML + '</details>';
+    }
     this.renderInspector();
-    this.q<HTMLButtonElement>('[data-action="undo"]').disabled = !this.past.length || this.busy;
-    this.q<HTMLButtonElement>('[data-action="redo"]').disabled = !this.future.length || this.busy;
+    this.q<HTMLButtonElement>('[data-action="undo"]').disabled = (!this.past.length && !this.draftedLine) || this.busy;
+    this.q<HTMLButtonElement>('[data-action="redo"]').disabled = !this.future.length || !!this.draftedLine || this.busy;
     this.q('.studio-blank').hidden = project.points.length > 0 || this.view === '3d' || !!project.reference?.visible;
+    this.q('.studio-review').hidden = !this.review || this.view === '3d';
     this.q('.studio-map-label').hidden = this.view === '3d';
     const canTransform = Boolean(this.sceneryTransform()) && this.tool === 'select';
-    const nodeSelected = this.tool === 'select' && (selection?.type === 'road' || selection?.type === 'pit-point');
+    const nodeSelected = this.tool === 'select' && (selection?.type === 'road' || selection?.type === 'pit-point' || selection?.type === 'line');
+    this.q('[data-transforms]').hidden = !canTransform;
+    this.q('[data-action="frame-selection"]').hidden = !canTransform && !nodeSelected;
     this.q<HTMLButtonElement>('[data-action="frame-selection"]').disabled = !canTransform && !nodeSelected;
     this.root.querySelectorAll<HTMLButtonElement>('[data-transform]').forEach(button => {
       const move = nodeSelected && button.dataset.transform === 'translate';
@@ -709,21 +803,25 @@ class StudioEditor {
     this.q('#studio-hint').textContent = this.calibration ?
       (this.calibration.points.length ? 'Click the second point at the known distance' : 'Click the first point on the reference') :
       this.pitAnchor ?
-      `Click the road ${this.pitAnchor === 'entry' ? 'before start / finish for pit entry' : 'after start / finish for pit exit'}` :
+      `Click the road ${this.pitAnchor === 'entry' ? 'for pit entry' : 'for pit exit'}` :
       this.addingPitPoint ? 'Click the pit lane to insert a point' :
       this.kerbPick ? `Click the road edge to ${this.kerbPick === 'move' ? 'move the kerb' : `set the kerb ${this.kerbPick}`}` :
-      this.view === '3d' ? ({ select: nodeSelected ? 'Drag the arrows or the flat handle to move the point · Drag empty space to orbit' :
-        'Click a point or object to select it · Drag empty space to orbit',
-        road: 'Click the surface to add a road point', prop: 'Click the surface to place scenery',
-        kerb: this.kerbStart ? 'Click the end of the kerb' : 'Click the road edge where the kerb starts',
-        grass: 'Drag to paint or erase grass · Right drag to orbit' })[this.tool] :
+      this.panel === 'line' && this.tool === 'select' ? 'Select a line or point · Drag to move · F to frame · Shift for free placement' :
+      this.view === '3d' ? ({ select: nodeSelected ? 'WASD/QE fly · Drag to look · Drag arrows to move point' :
+        'WASD/QE fly · Shift boost · Drag to look · Scroll to dolly · Click to select',
+        road: 'WASD/QE fly · Drag to look · Click the surface to add a road point',
+        prop: 'WASD/QE fly · Drag to look · Click the surface to place scenery',
+        kerb: this.kerbStart ? 'WASD/QE fly · Click the end of the kerb' : 'WASD/QE fly · Click the road edge where the kerb starts',
+        line: 'WASD/QE fly · Click snapped points to draw line · Enter to finish',
+        grass: 'WASD/QE fly · Left drag to paint or erase · Right drag to look' })[this.tool] :
       this.tool === 'grass' ? 'Drag to paint or erase grass · Right drag to pan' :
-      this.panel === 'pit' && this.pitBase ? 'Drag blue pit points · Shift bypasses snap · Space + drag to pan' :
+      this.panel === 'pit' && this.pitBase ? 'Drag blue points to move the lane · Drag the gold handle to bend it' :
       ({ select: this.sceneryTransform() ? 'Drag a handle · Shift bypasses snap · Space + drag to pan' :
-        'Click a building or prop to select it · Space + drag to pan',
+        'Drag a point to reshape the road · Scroll to zoom · Space + drag to pan',
         road: project.points.length < MIN_ROAD_POINTS ? 'Click the map to place the next road point' : 'Click the map to insert a road point',
         prop: `Click the map to place ${describeAsset(this.activeAsset, this.library.assets).name}`,
-        kerb: 'Drag along an edge to draw a kerb · Click to place a short section',
+        kerb: 'Drag along an edge to draw a kerb · Drag blue diamond to shape width',
+        line: 'Click snapped edge/pit points to draw · Drag handles to reshape · Enter to finish',
         grass: '',
       })[this.tool];
   }
@@ -748,6 +846,10 @@ class StudioEditor {
       inspector.innerHTML = renderKerbInspector(this.selectedKerb, this.track?.totalLength ?? 1);
       return;
     }
+    if (this.panel === 'line') {
+      inspector.innerHTML = renderLineInspector(this.selectedLine, this.lineIndex, !!this.draftedLine);
+      return;
+    }
     if (this.panel === 'pit') {
       const point = this.selectedPitPoint;
       const track = this.track;
@@ -757,7 +859,7 @@ class StudioEditor {
         inspector.innerHTML = pitEditorInspector(this.pit, this.pitAnchor, {
           at: point.at, position, name: pitPointName(point.at, this.pitPoints.indexOf(point)),
           along: join && (point.at === 0 ? track.totalLength - join.trackS : join.trackS),
-          lateral: join?.trackOffset, limit: Math.floor(track.totalLength * 0.49),
+          lateral: join?.trackOffset, limit: Math.floor(track.totalLength),
         });
       } else inspector.innerHTML = pitEditorInspector(this.pit, this.pitAnchor);
       return;
@@ -774,10 +876,13 @@ class StudioEditor {
         <div class="studio-group-title">Road profile</div><div class="studio-fields">
           ${labelNumber('Width (m)', 'width', point.width, 6, 32, 0.1)}
           ${labelNumber('Bank angle (°)', 'bankingDeg', point.bankingDeg, -22, 22, 0.1)}
-          ${labelNumber('Left runoff (m)', 'runoffLeft', point.runoffLeft, 4, 45, 0.1)}
-          ${labelNumber('Right runoff (m)', 'runoffRight', point.runoffRight, 4, 45, 0.1)}
+          ${labelNumber('Left runoff (m)', 'runoffLeft', point.runoffLeft, 4, 150, 0.1)}
+          ${labelNumber('Right runoff (m)', 'runoffRight', point.runoffRight, 4, 150, 0.1)}
         </div>
         <div class="studio-inspector-actions">
+          <div class="studio-fields">${(['Left','Right'] as const).map(side =>
+            `<label class="studio-field"><span>${side} paved (m)</span><input type="number" min="0" max="150" step="0.1"
+              data-paved="${side}" placeholder="Auto" value="${point[side === 'Left' ? 'pavedLeft' : 'pavedRight'] ?? ''}"></label>`).join('')}</div>
           <div class="studio-fields">${(['Left','Right'] as const).map(side => `<label class="studio-field studio-check"><input type="checkbox" data-gravel="${side}" ${point[side === 'Left' ? 'gravelLeft' : 'gravelRight'] ? 'checked' : ''}> ${side} gravel</label>`).join('')}</div>
           ${project.points.length >= 3 ? '<button data-shape="straight">Straighten between neighbors</button><button data-shape="smooth">Soften bend</button><button data-shape="grade">Smooth elevation</button>' : ''}
           <button data-action="apply-road">Apply profile to all points</button>
@@ -823,13 +928,7 @@ class StudioEditor {
         </div>`;
       return;
     }
-    inspector.innerHTML = `${heading}<h2>Circuit</h2>
-      <p class="studio-empty">Select a road point to edit its grade, banking and width, or select a prop to adjust its size and triangle count.</p>
-      <div class="studio-inspector-actions">
-        <button data-action="reverse" ${project.points.length < 2 ? 'disabled' : ''}>Reverse direction</button>
-        <button data-action="duplicate-project">Duplicate project</button>
-        <button data-action="delete-project" class="studio-danger">Delete project</button>
-      </div>`;
+    inspector.innerHTML = '';
   }
 
   private transformFields(transform: SceneryTransform, height?: number, grounded = false): string {
@@ -903,6 +1002,7 @@ class StudioEditor {
     this.pitAnchor = undefined;
     this.kerbStart = undefined;
     this.kerbPick = undefined;
+    this.draftedLine = undefined;
     this.dirty = true;
     this.status = '';
     this.update();
@@ -914,6 +1014,7 @@ class StudioEditor {
     if (selection?.type === 'prop' || selection?.type === 'venue') this.panel = 'scenery';
     if (selection?.type === 'pit' || selection?.type === 'pit-point') this.panel = 'pit';
     if (selection?.type === 'kerb') this.panel = 'kerb';
+    if (selection?.type === 'line') this.panel = 'line';
     this.drawMap();
     this.renderPanels();
     this.updateStatus();
@@ -927,12 +1028,14 @@ class StudioEditor {
     this.addingPitPoint = false;
     this.kerbStart = undefined;
     this.kerbPick = undefined;
+    this.draftedLine = undefined;
     this.snapMarker = undefined;
     this.ghosts = undefined;
     this.tool = tool;
     if (tool === 'prop') { this.panel = 'scenery'; this.selection = undefined; }
     else if (tool === 'road') this.panel = 'road';
     else if (tool === 'kerb') this.panel = 'kerb';
+    else if (tool === 'line') { this.panel = 'line'; if (!this.draftedLine) this.selection = undefined; }
     else if (tool === 'grass') this.panel = 'grass';
     this.map.canvas.dataset.tool = tool;
     this.renderPanels();
@@ -950,6 +1053,7 @@ class StudioEditor {
     this.map.canvas.hidden = view === '3d';
     this.snapMarker = undefined;
     this.kerbStart = undefined;
+    if (view === 'map') this.preview?.stopFlight();
     if (view === '3d') {
       this.calibration = undefined;
       try {
@@ -992,6 +1096,7 @@ class StudioEditor {
 
   private switchProject(id: string): void {
     this.library.activeId = id;
+    this.root.querySelectorAll<HTMLDetailsElement>('.studio-menu').forEach(menu => menu.open = false);
     this.ghosts = undefined;
     this.selection = undefined;
     this.calibration = undefined;
@@ -1000,6 +1105,7 @@ class StudioEditor {
     this.addingPitPoint = false;
     this.kerbStart = undefined;
     this.kerbPick = undefined;
+    this.draftedLine = undefined;
     this.status = '';
     this.past = [];
     this.future = [];
@@ -1013,6 +1119,7 @@ class StudioEditor {
   private async save(play: boolean, pitTest = false): Promise<void> {
     if (this.busy || this.drag || play && this.issue) return;
     if (pitTest && !this.track?.pitLane.boxes) return;
+    if (this.draftedLine && !this.finishDraftedLine()) return;
     this.project.name = this.project.name.trim() || 'Untitled circuit';
     this.busy = true;
     this.status = '';
@@ -1087,6 +1194,13 @@ class StudioEditor {
     const button = (event.target as Element).closest<HTMLButtonElement>('button');
     if (!button || this.busy || button.disabled) return;
     const data = button.dataset;
+    if (data.action === 'close-panel') { this.q('.studio-inspector').hidden = true; return; }
+    if (data.action?.endsWith('-panel')) {
+      this.q('.studio-inspector').hidden = false;
+      if (data.action !== this.panel + '-panel') { this.selection = undefined; this.tool = 'select'; }
+    }
+    const menu = button.closest('details.studio-menu');
+    if (menu) (menu as HTMLDetailsElement).open = false;
     if (data.copies) { this.row.count = Number(data.copies); this.ghosts = undefined; this.renderPanels(); this.drawMap(); return; }
     if (data.finish) {
       this.remember();
@@ -1121,6 +1235,33 @@ class StudioEditor {
     }
     if (data.prop) { this.setTool('select'); this.select({ type: 'prop', id: data.prop }); return; }
     if (data.kerb) { this.setTool('select'); this.select({ type: 'kerb', id: data.kerb }); return; }
+    if (this.draftedLine && (data.line || data.linePreset || data.tool || data.action?.endsWith('-panel') || data.action === 'export-json')) {
+      if (!this.finishDraftedLine()) return;
+    }
+    if (data.line) { this.draftedLine = undefined; this.setTool('select'); this.select({ type: 'line', id: data.line }); return; }
+    if (data.linePreset) {
+      const kind = data.linePreset as LineKind;
+      this.linePreset = kind === 'chevron'
+        ? { kind, color: 'white', width: 0.40 }
+        : kind === 'dashed'
+          ? { kind, color: 'white', width: 0.16 }
+          : kind === 'blend'
+            ? { kind, color: 'white', width: 0.18 }
+            : { kind, color: 'white', width: 0.18 };
+      this.draftedLine = undefined;
+      this.setTool('line');
+      return;
+    }
+    if (data.kerbPreset && this.selectedKerb) {
+      const k = this.selectedKerb;
+      const preset = data.kerbPreset;
+      if (preset === 'uniform') this.saveKerb({ ...k, shape: 'uniform', profile: 'bevel', heightScale: 1, offset: 0, startWidth: undefined, endWidth: undefined });
+      else if (preset === 'arch') this.saveKerb({ ...k, shape: 'arch', profile: 'bevel', width: Math.max(1.6, k.width), startWidth: 0.45, endWidth: 0.45, heightScale: 1 });
+      else if (preset === 'taper-in') this.saveKerb({ ...k, shape: 'taper', profile: 'bevel', startWidth: 0.35, endWidth: Math.max(1.25, k.width) });
+      else if (preset === 'taper-out') this.saveKerb({ ...k, shape: 'taper', profile: 'bevel', startWidth: Math.max(1.25, k.width), endWidth: 0.35 });
+      else if (preset === 'sausage') this.saveKerb({ ...k, shape: 'arch', profile: 'raised', width: Math.min(1.1, k.width), startWidth: 0.35, endWidth: 0.35, heightScale: 1.45 });
+      return;
+    }
     if (data.venueObject) { this.setTool('select'); this.select({ type: 'venue', id: data.venueObject }); return; }
     if (data.asset) {
       this.activeAsset = data.asset;
@@ -1190,8 +1331,44 @@ class StudioEditor {
       case 'exit': this.exit(); break;
       case 'save': void this.save(false); break;
       case 'play': void this.save(true); break;
+      case 'focus': this.setFocusMode(!this.root.classList.contains('studio-focus')); break;
       case 'fit': this.fit(); break;
       case 'kerb-panel': this.setTool('select'); this.panel = 'kerb'; this.update(false); break;
+      case 'line-panel': this.setTool('select'); this.panel = 'line'; this.update(false); break;
+      case 'cancel-line': this.cancelLine(); break;
+      case 'undo-vertex': this.undoVertex(); break;
+      case 'insert-vertex': case 'remove-vertex': case 'extend-line': {
+        const line = this.selectedLine;
+        if (!line || this.draftedLine) return;
+        if (data.action === 'extend-line') {
+          this.setTool('line');
+          this.draftedLine = structuredClone(line);
+          this.selection = {type:'line',id:line.id,index:line.points.length-1};
+          this.update(false,true);
+          return;
+        }
+        const points = line.points.slice();
+        let i = this.lineIndex;
+        if (data.action === 'insert-vertex') {
+          const a = points[i], b = points[(i+1)%points.length];
+          points.splice(++i,0,{x:(a.x+b.x)/2,z:(a.z+b.z)/2});
+        } else {
+          points.splice(i,1);
+          i = Math.min(i,points.length-1);
+        }
+        this.replaceLinePoints(line,points,i);
+        break;
+      }
+      case 'finish-line': this.finishDraftedLine(); break;
+      case 'clear-lines':
+        if (this.project.lines?.length) {
+          this.remember();
+          this.draftedLine = undefined;
+          this.project.lines = [];
+          this.selection = undefined;
+          this.update(false);
+        }
+        break;
       case 'pick-kerb-start': case 'pick-kerb-end': case 'pick-kerb-move':
         this.kerbPick = action === 'pick-kerb-start' ? 'start' : action === 'pick-kerb-end' ? 'end' : 'move';
         this.update(false);
@@ -1245,7 +1422,7 @@ class StudioEditor {
         this.update(false);
         break;
       }
-      case 'undo': this.restore(); break;
+      case 'undo': if (this.draftedLine) this.undoVertex(); else this.restore(); break;
       case 'redo': this.restore(true); break;
       case 'road-panel': case 'pit-panel': case 'scenery-panel': {
         this.calibration = undefined;
@@ -1254,7 +1431,7 @@ class StudioEditor {
         this.kerbPick = undefined;
         this.kerbStart = undefined;
         this.panel = action === 'road-panel' ? 'road' : action === 'pit-panel' ? 'pit' : 'scenery';
-        if (this.tool === 'grass' || this.tool === 'kerb') this.tool = 'select';
+        if (this.tool === 'grass' || this.tool === 'kerb' || this.tool === 'line') this.tool = 'select';
         if (action === 'pit-panel') { this.selection = undefined; this.tool = 'select'; }
         this.update(false);
         break;
@@ -1283,6 +1460,26 @@ class StudioEditor {
         this.switchProject(project.id);
         break;
       }
+      case 'export-csv':
+      case 'export-json': {
+        const csv = data.action === 'export-csv';
+        let json: string;
+        try { json = csv ? exportRoadCsv(this.project) : exportTrackJson(this.project,this.track); }
+        catch (error) {
+          this.setMessage('Cannot export. ' + (error instanceof Error ? error.message : 'Invalid circuit.'));
+          return;
+        }
+        const slug = this.project.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'circuit';
+        const url = URL.createObjectURL(new Blob([json], { type: csv ? 'text/csv' : 'application/json' }));
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = csv ? `${slug}-road.csv` : `${slug}.limitline-track.json`;
+        link.click();
+        URL.revokeObjectURL(url);
+        this.setMessage(csv ? 'Exported road stations in metres.' : 'Exported track JSON.');
+        break;
+      }
+      case 'import-json': this.q<HTMLInputElement>('#studio-json-file').click(); break;
       case 'parallel-pit':
         if (this.track) this.setPit(parallelPitDefaults(this.track));
         break;
@@ -1299,6 +1496,11 @@ class StudioEditor {
         this.map.fit(this.track?.pitLane.path ?? this.pitMapPoints());
         this.drawMap();
         break;
+      case 'reset-tangent': {
+        const at = this.selectedPitPoint?.at;
+        if (at !== undefined) this.commitPitPoints(this.pitPoints.map(p=>p.at===at ? {...p,tangent:undefined} : p),at);
+        break;
+      }
       case 'reset-pit-points':
         if (this.pit) {
           this.selection = { type: 'pit' };
@@ -1334,7 +1536,7 @@ class StudioEditor {
       case 'inspect-pits': {
         const boxes = this.track?.pitLane.boxes;
         if (!this.track || !boxes) break;
-        const midpoint = this.track.getPitStation(boxes.firstS + boxes.spacingM * 4.5, this.track.pitLane.boxOffset);
+        const midpoint = this.track.getPitStation(boxes.firstS + boxes.spacingM * 4.5, this.track.pitSide*(this.track.pitLane.boxOffset ?? PIT_BOX_OFFSET));
         if (!midpoint) break;
         this.setView('3d');
         const { x, y, z } = midpoint.position;
@@ -1383,7 +1585,7 @@ class StudioEditor {
       this.remember();
       project.points = [project.points[0], ...project.points.slice(1).reverse()].map(point => ({
         ...point, bankingDeg: -point.bankingDeg, runoffLeft: point.runoffRight, runoffRight: point.runoffLeft,
-        gravelLeft: point.gravelRight, gravelRight: point.gravelLeft,
+        gravelLeft: point.gravelRight, gravelRight: point.gravelLeft, pavedLeft: point.pavedRight, pavedRight: point.pavedLeft,
       }));
       if (project.kerbs) project.kerbs = project.kerbs.map(kerb => ({ ...kerb,
         start: lapFraction(-kerb.start - kerb.span), side: kerb.side === 'left' ? 'right' : 'left' }));
@@ -1398,9 +1600,9 @@ class StudioEditor {
       project.points.push(...project.points.splice(0, selection.index));
       selection.index = 0;
     } else if (selection?.type === 'road' && action === 'apply-road') {
-      const { width, bankingDeg, runoffLeft, runoffRight, gravelLeft, gravelRight } = project.points[selection.index];
+      const { width, bankingDeg, runoffLeft, runoffRight, gravelLeft, gravelRight, pavedLeft, pavedRight } = project.points[selection.index];
       this.remember();
-      for (const point of project.points) Object.assign(point, { width, bankingDeg, runoffLeft, runoffRight, gravelLeft, gravelRight });
+      for (const point of project.points) Object.assign(point, { width, bankingDeg, runoffLeft, runoffRight, gravelLeft, gravelRight, pavedLeft, pavedRight });
     } else if (selection?.type === 'prop') {
       const prop = project.props.find(entry => entry.id === selection.id);
       if (!prop) return;
@@ -1448,6 +1650,14 @@ class StudioEditor {
       this.update();
       return;
     }
+    if (selection.type === 'line') {
+      this.remember();
+      this.draftedLine = undefined;
+      this.project.lines = this.lines.filter(line => line.id !== selection.id);
+      this.selection = undefined;
+      this.update(false);
+      return;
+    }
     this.remember();
     if (selection.type === 'road') this.project.points.splice(selection.index, 1);
     else if (selection.type === 'prop') this.project.props = this.project.props.filter(prop => prop.id !== selection.id);
@@ -1482,6 +1692,13 @@ class StudioEditor {
   private readonly change = (event: Event) => {
     const field = event.target as HTMLInputElement;
     if (this.busy) return;
+    if (field.id === 'studio-jump') {
+      if (field.value && field.validity.valid) {
+        this.select({type:'road', index: field.valueAsNumber - 1});
+        this.frameSelection();
+      }
+      return;
+    }
     if (field.dataset.row) {
       const key = field.dataset.row as keyof RowSettings;
       if (key === 'follow') this.row.follow = field.checked;
@@ -1495,6 +1712,15 @@ class StudioEditor {
       return;
     }
     if (field.id === 'studio-angle') { this.angleStep = Number(field.value); return; }
+    if (field.dataset.paved && this.selection?.type === 'road') {
+      const key = field.dataset.paved === 'Left' ? 'pavedLeft' : 'pavedRight';
+      const point = this.project.points[this.selection.index];
+      this.remember();
+      if (!field.value) delete point[key];
+      else point[key] = clamp(field.valueAsNumber,0,150);
+      this.update();
+      return;
+    }
     if (field.dataset.gravel && this.selection?.type === 'road') {
       this.remember();
       this.project.points[this.selection.index][field.dataset.gravel === 'Left' ? 'gravelLeft' : 'gravelRight'] = field.checked;
@@ -1510,6 +1736,21 @@ class StudioEditor {
       const file = field.files?.[0];
       field.value = '';
       if (file) void this.importReference(file);
+      return;
+    }
+    if (field.id === 'studio-json-file') {
+      const file = field.files?.[0];
+      field.value = '';
+      if (file) void file.text().then(text => {
+        if (this.closed) return;
+        const imported = /\.csv$/i.test(file.name) ? importRoadCsv(text, file.name) : importTrackJson(text);
+        this.library.projects.push(imported);
+        this.dirty = true;
+        this.switchProject(imported.id);
+        this.setMessage(`Imported “${imported.name}”.`);
+      }).catch(error => {
+        if (!this.closed) this.setMessage(String((error as Error).message ?? error));
+      });
       return;
     }
     if (field.id === 'studio-reference-preset') {
@@ -1548,6 +1789,10 @@ class StudioEditor {
       this.update(false);
       return;
     }
+    if (field.id === 'studio-pit-side' && this.pit) {
+      this.setPit({...this.pit, lateralOffset: Number(field.value) * Math.abs(this.pit.lateralOffset ?? this.track?.pitLane.lateralOffset ?? 15)});
+      return;
+    }
     if (field.id === 'studio-pit-joins' && this.pit) {
       this.setPit({ ...this.pit, joinStyle: field.value === 'chevrons' || field.value === 'lines' ? field.value : undefined });
       return;
@@ -1565,6 +1810,45 @@ class StudioEditor {
       const value = field.type === 'number' ? clamp(field.valueAsNumber, Number(field.min), Number(field.max)) /
         (measure ? this.track.totalLength : 1) : field.value;
       this.saveKerb({ ...this.selectedKerb, [key]: value });
+      return;
+    }
+    if (field.id === 'studio-line-index' && this.selectedLine) {
+      this.select({type:'line',id:this.selectedLine.id,index:Number(field.value)});
+      return;
+    }
+    if (field.dataset.lineField && this.selectedLine) {
+      const coordinate = field.dataset.lineField;
+      if (coordinate === 'x' || coordinate === 'z') {
+        if (!Number.isFinite(field.valueAsNumber)) { this.renderInspector(); return; }
+        const line = this.selectedLine, i = this.lineIndex;
+        const points = line.points.slice();
+        points[i] = {...points[i], [coordinate]:clamp(field.valueAsNumber,-WORLD_LIMIT,WORLD_LIMIT)};
+        this.replaceLinePoints(line,points,i);
+        return;
+      }
+      const key = field.dataset.lineField as keyof StudioLine;
+      const target = this.selectedLine;
+      let value: unknown = field.type === 'checkbox' ? field.checked
+        : field.type === 'number' ? (Number.isFinite(field.valueAsNumber) ? clamp(field.valueAsNumber, Number(field.min), Number(field.max)) : undefined)
+          : field.value;
+      if (value === undefined) { this.renderInspector(); return; }
+      const next: StudioLine = { ...target, [key]: value } as StudioLine;
+      if (key === 'kind' && next.kind === 'chevron') {
+        if (!this.draftedLine && next.points.length < 3) {
+          this.setMessage('Insert a third point before switching to a hatch.');
+          this.renderInspector();
+          return;
+        }
+        next.closed = true;
+      }
+      if (this.draftedLine && target.id === this.draftedLine.id) {
+        this.draftedLine = next;
+        this.update(false,true);
+      } else {
+        this.remember();
+        this.project.lines = this.lines.map(l => (l.id === next.id ? next : l));
+        this.update(false,true);
+      }
       return;
     }
     if (field.id === 'studio-project') { this.switchProject(field.value); return; }
@@ -1586,7 +1870,7 @@ class StudioEditor {
       const position = key === 'along' ? pitJoin(this.track, at === 0 ? 'entry' : 'exit',
         at === 0 ? this.track.totalLength - value : value, current) :
         key === 'lateral' ? pitJoin(this.track, at === 0 ? 'entry' : 'exit', join.trackS, current, value) : { ...current, [key]: value };
-      if (position) this.commitPitPoints(this.movePitPoint(at, position), at);
+      if (position) this.moveJoinOrPoint(at, position);
       else this.renderInspector();
       return;
     }
@@ -1600,7 +1884,11 @@ class StudioEditor {
       if (Number.isFinite(field.valueAsNumber)) {
         const value = clamp(field.valueAsNumber, min, max);
         if (key === 'entryBefore' || key === 'exitAfter') this.setParallelPitAnchor(key, value);
-        else this.setPit({ ...this.pit, [key]: value });
+        else this.setPit({
+          ...this.pit, [key]: value,
+          ...(key === 'width' ? { pitWidth: value } : {}),
+          ...(key === 'gap' ? { lateralOffset: (this.track?.pitSide ?? 1) * ((this.track?.samples[0].halfWidth ?? 6) + this.pit.width/2 + value) } : {}),
+        });
       }
       else this.renderInspector();
       return;
@@ -1646,9 +1934,31 @@ class StudioEditor {
     }
   };
 
+  private setFocusMode(active: boolean) {
+    this.root.classList.toggle('studio-focus', active);
+    const button = this.q('[data-action="focus"]');
+    button.setAttribute('aria-pressed', String(active));
+    button.textContent = active ? 'Exit focus' : 'Focus';
+  }
+
   private readonly key = (event: KeyboardEvent) => {
+    if (this.draftedLine && !(event.target as HTMLElement).matches('input,select,textarea') &&
+        (event.key === 'Backspace' || (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z')) {
+      event.preventDefault();
+      this.undoVertex();
+      return;
+    }
+    if (event.key === 'Enter' && this.draftedLine && !(event.target as HTMLElement).matches('input,select')) {
+      event.preventDefault();
+      this.finishDraftedLine();
+      return;
+    }
     if (event.key === 'Escape') {
       event.stopPropagation();
+      const menu = this.root.querySelector<HTMLDetailsElement>('.studio-menu[open]');
+      if (menu) { menu.open = false; return; }
+      if (this.root.classList.contains('studio-focus')) { this.setFocusMode(false); return; }
+      if (this.draftedLine) { this.cancelLine(); return; }
       if (this.calibration) { this.calibration = undefined; this.update(false); return; }
       if (this.preview?.cancelTransform()) return;
       if (this.grassStroke) { this.strokeGrass('cancel'); return; }
@@ -1664,6 +1974,7 @@ class StudioEditor {
         return;
       }
       if (this.tool !== 'select') { this.setTool('select'); return; }
+      if (!this.q('.studio-inspector').hidden) { this.q('.studio-inspector').hidden = true; return; }
       this.exit();
       return;
     }
@@ -1687,7 +1998,11 @@ class StudioEditor {
     if ((event.ctrlKey || event.metaKey) && key === 'z') { event.preventDefault(); this.restore(event.shiftKey); }
     else if ((event.ctrlKey || event.metaKey) && key === 'y') { event.preventDefault(); this.restore(true); }
     else if (!event.ctrlKey && !event.metaKey) {
+      // Reserve WASD / QE / Arrow keys for the Roblox Studio-style 3D fly camera.
+      const flyKey = this.view === '3d' && ['w', 'a', 's', 'd', 'q', 'e', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(key);
+      if (flyKey) return;
       if (event.code === 'Space' && (event.target as HTMLElement).tagName !== 'BUTTON') {
+        if (this.view === '3d') return;
         event.preventDefault();
         this.spaceHeld = true;
       }
@@ -1704,7 +2019,11 @@ class StudioEditor {
         if (this.q<HTMLButtonElement>('[data-action="frame-selection"]').disabled) this.fit();
         else this.frameSelection();
       }
-      if (key === 'delete') this.deleteSelection();
+      if (key === 'delete') {
+        if (this.draftedLine) this.undoVertex();
+        else if (this.selectedLine && this.panel === 'line') this.q<HTMLButtonElement>('[data-action="remove-vertex"]').click();
+        else this.deleteSelection();
+      }
     }
   };
 
@@ -1723,7 +2042,8 @@ class StudioEditor {
 
   private snapPosition(point: Vec3, { axis, free, metresPerPixel }: EditPosition,
     target: 'road-new' | 'scenery' | NodeSelection): { position: Vec3; marker?: SnapMarker } {
-    const step = free ? 0 : this.gridStep(metresPerPixel);
+    const pitPoint = typeof target === 'object' && target.type === 'pit-point';
+    const step = free || pitPoint && this.snap === -1 ? 0 : this.gridStep(metresPerPixel);
     const tolerance = clamp(metresPerPixel * 12, 0.65, 8);
     const endpoint = typeof target === 'object' && target.type === 'pit-point' &&
       (target.at === 0 ? 'entry' : target.at === 1 ? 'exit' : undefined);
@@ -1738,10 +2058,10 @@ class StudioEditor {
         return { position, marker: { position, label: 'Reference outline' } };
       }
     }
-    if (this.track && plane && !free && this.roadSnap === 'auto' && !endpoint &&
+    if (this.track && plane && !free && step > 0 && this.roadSnap === 'auto' && !endpoint &&
         typeof target === 'object' && target.type === 'pit-point' && this.pit?.route === 'parallel') {
       const ground = this.track.queryGround(point.x, point.z);
-      const offset = ground.trackHalfWidth + this.pit.width / 2 + this.pit.gap;
+      const offset = this.track.pitSide * (ground.trackHalfWidth + this.pit.width / 2 + this.pit.gap);
       const { pos, right } = this.track.getInterpolatedAtS(ground.trackS);
       const position = { x: pos.x + right.x * offset, z: pos.z + right.z * offset, y: point.y };
       if (Math.hypot(position.x-point.x, position.z-point.z) < Math.min(tolerance, 3))
@@ -1782,6 +2102,18 @@ class StudioEditor {
   }
 
   private editNode(selection: NodeSelection, target: Vec3, options: EditPosition) {
+    if (selection.type === 'line') {
+      const edit = this.snapLinePoint(target,options,selection.index ?? 0);
+      const {x,z} = edit.position;
+      edit.position.y = this.track?.queryVisualGround(x,z).groundY ?? target.y;
+      const points = this.selectedLine?.points ?? [];
+      const index = selection.index ?? 0;
+      const guide = points.slice(Math.max(0,index-1),index+2).map(({x,z}) => ({
+        x,z,y:this.track?.queryVisualGround(x,z).groundY ?? target.y,
+      }));
+      guide[index ? 1 : 0] = edit.position;
+      return {...edit,guide};
+    }
     const edit = this.snapPosition(target, options, selection);
     if (selection.type === 'road') {
       const { points } = this.project;
@@ -1796,13 +2128,21 @@ class StudioEditor {
   }
 
   private commitNode(selection: NodeSelection, position: Vec3): void {
+    if (selection.type === 'line') {
+      const line = this.lines.find(l => l.id === selection.id);
+      if (!line) return;
+      const points = line.points.slice(), index = selection.index ?? 0;
+      points[index] = {x:position.x,z:position.z};
+      this.replaceLinePoints(line,points,index);
+      return;
+    }
     if (selection.type === 'road') {
       const point = this.project.points[selection.index];
       if (!point || point.x === position.x && point.y === position.y && point.z === position.z) return;
       this.remember();
       Object.assign(point, position);
       this.update();
-    } else if (this.pitBase) this.commitPitPoints(this.movePitPoint(selection.at, position), selection.at);
+    } else if (this.pitBase) this.moveJoinOrPoint(selection.at, position);
   }
 
   private placementEdit(point: Vec3, options: EditPosition) {
@@ -1817,6 +2157,9 @@ class StudioEditor {
       const marker = this.track && snapToRoad(this.track, point, 'edge', clamp(options.metresPerPixel * 16, 2, 10),
         options.free ? 0 : this.gridStep(options.metresPerPixel));
       return { position: point, marker };
+    }
+    if (this.tool === 'line') {
+      return this.snapLinePoint(point, options);
     }
     if (this.tool === 'prop') {
       const plan = this.propPlan(point,options.free);
@@ -1835,9 +2178,120 @@ class StudioEditor {
     if (this.pitAnchor) { this.pickPitAnchor(point, options); return; }
     if (this.addingPitPoint) { this.insertPitPoint(point, options.metresPerPixel); return; }
     if (this.tool === 'kerb' || this.kerbPick) { this.placeKerbInScene(point, options); return; }
+    if (this.tool === 'line') { this.addLinePoint(this.snapLinePoint(point, options).position); return; }
     const { position } = this.placementEdit(point, options);
     if (this.tool === 'road') this.addPoint(position, this.view === '3d' ? position.y : undefined, options.metresPerPixel);
     if (this.tool === 'prop') void this.addProp(this.ghosts ? point : position, options.free);
+  }
+
+  private snapLinePoint(point: Vec3, options: EditPosition, moving?: number): { position: Vec3; marker?: SnapMarker } {
+    if (options.free) return { position: { x: point.x, y: point.y, z: point.z } };
+    const tol = clamp(options.metresPerPixel * 8, 0.04, 3);
+    // 1. Snap to existing line vertices (lets users close triangles & chain segments cleanly).
+    for (const line of this.previewLines) {
+      for (const [index,pt] of line.points.entries()) {
+        if (moving === index && line.id === this.selectedLine?.id) continue;
+        if (line === this.draftedLine && index === line.points.length-1) continue;
+        if (Math.hypot(pt.x - point.x, pt.z - point.z) < tol) {
+          const pos = { x: pt.x, y: point.y, z: pt.z };
+          return { position: pos, marker: { position: pos, label: 'Line point' } };
+        }
+      }
+    }
+    if (this.track && this.roadSnap !== 'off') {
+      // 2. Snap to pit lane inner/outer white edge if close.
+      const pit = this.track.getPitLocation(point.x, point.z);
+      if (pit) {
+        const hw = this.track.getPitLaneHalfWidth(pit.s);
+        for (const off of [-hw, hw]) {
+          const st = this.track.getPitStation(pit.s, off);
+          if (st && Math.hypot(st.position.x - point.x, st.position.z - point.z) < tol) {
+            return { position: st.position, marker: { position: st.position, label: 'Pit edge' } };
+          }
+        }
+      }
+      // 3. Snap to main road edge or centerline.
+      const edge = snapToRoad(this.track, point, this.roadSnap, tol, this.gridStep(options.metresPerPixel));
+      if (edge) return { position: edge.position, marker: edge };
+    }
+    const step = this.gridStep(options.metresPerPixel);
+    const pos = { x: snapValue(point.x, step), y: point.y, z: snapValue(point.z, step) };
+    return { position: pos, marker: step ? { position: pos, label: `Grid · ${step} m` } : undefined };
+  }
+
+  private replaceLinePoints(line: StudioLine, points: MapPoint[], index: number) {
+    this.remember();
+    this.selection = {type:'line',id:line.id,index};
+    this.project.lines = this.lines.map(l => l.id === line.id ? {...l,points,closed:points.length < 3 ? false : l.closed} : l);
+    this.update(false,true);
+  }
+
+  private cancelLine() {
+    const id = this.draftedLine?.id;
+    this.selection = id && this.lines.some(l => l.id === id) ? {type:'line',id} : undefined;
+    this.draftedLine = undefined;
+    this.tool = 'select';
+    this.map.canvas.dataset.tool = this.tool;
+    this.update(false,true);
+  }
+
+  private undoVertex() {
+    const draft = this.draftedLine;
+    if (!draft || draft.points.length <= 1) { this.cancelLine(); return; }
+    draft.points.pop();
+    this.selection = {type:'line',id:draft.id,index:draft.points.length-1};
+    this.update(false,true);
+  }
+
+  private addLinePoint(pos: MapPoint): void {
+    if (!this.draftedLine) {
+      if (this.lines.length >= 180) { this.setMessage('Maximum 180 lines.'); return; }
+      this.draftedLine = {
+        id: studioId(),
+        points: [{ x: pos.x, z: pos.z }],
+        kind: this.linePreset.kind,
+        color: this.linePreset.color,
+        width: this.linePreset.width,
+        ...(this.linePreset.kind === 'chevron' ? { closed: true, dash: 1.5 } : {}),
+        ...(this.linePreset.kind === 'dashed' ? { dash: 3.0 } : {}),
+        followTrack: true,
+      };
+      this.selection = { type: 'line', id: this.draftedLine.id };
+      this.update(false,true);
+      return;
+    }
+    const last = this.draftedLine.points.at(-1)!;
+    if (Math.hypot(pos.x-last.x,pos.z-last.z) < 0.01) return;
+    const first = this.draftedLine.points[0];
+    // Clicking back on the first point closes a chevron hatch polygon cleanly!
+    if (this.draftedLine.points.length >= 3 && Math.hypot(pos.x - first.x, pos.z - first.z) < 0.01) {
+      this.draftedLine.closed = true;
+      this.finishDraftedLine();
+      return;
+    }
+    if (this.draftedLine.points.length >= 512) { this.setMessage('Maximum 512 points per line.'); return; }
+    this.draftedLine.points.push({ x: pos.x, z: pos.z });
+    this.selection = {type:'line',id:this.draftedLine.id,index:this.draftedLine.points.length-1};
+    this.update(false,true);
+  }
+
+  private finishDraftedLine(): boolean {
+    const draft = this.draftedLine;
+    if (!draft) return true;
+    const minimum = draft.kind === 'chevron' || draft.closed ? 3 : 2;
+    if (draft.points.length < minimum) {
+      this.setMessage('Place at least ' + minimum + ' points or press Esc to cancel.');
+      return false;
+    }
+    this.draftedLine = undefined;
+    this.remember();
+    this.project.lines = this.lines.some(l => l.id === draft.id)
+      ? this.lines.map(l => l.id === draft.id ? draft : l) : [...this.lines,draft];
+    this.selection = {type:'line',id:draft.id,index:draft.points.length-1};
+    this.tool = 'select';
+    this.map.canvas.dataset.tool = this.tool;
+    this.update(false,true);
+    return true;
   }
 
   private setTransformMode(mode: StudioTransformMode): void {
@@ -1847,7 +2301,10 @@ class StudioEditor {
 
   private frameSelection(): void {
     const selection = this.selection;
-    const node = selection?.type === 'road' ? this.project.points[selection.index] :
+    const vertex = this.selectedLine?.points[this.lineIndex];
+    const node = selection?.type === 'line' && vertex && this.track ?
+      {...vertex, y:this.track.queryVisualGround(vertex.x,vertex.z).groundY} :
+      selection?.type === 'road' ? this.project.points[selection.index] :
       selection?.type === 'pit-point' && this.pitBase && this.selectedPitPoint ?
         pitControlPosition(this.pitBase, this.selectedPitPoint) : undefined;
     if (node) {
@@ -1884,7 +2341,7 @@ class StudioEditor {
     const buildings = this.scenerySites.buildings.filter(site => site.id !== id);
     if (selection.type === 'venue') {
       const index = this.treeIndex(selection.id);
-      if (index !== undefined) return treeClearance(transform.x, transform.z, forestCrownRadius(this.trees!, index, transform), buildings);
+      if (index !== undefined) return treeClearance(transform.x, transform.z, forestCrownRadius(this.trees!, index, transform), buildings, this.track);
       const item = this.venueItems.find(venue => venue.id === selection.id);
       const site = item && venueBuildingSite(item, transform);
       return site && (buildings.find(other => buildingsOverlap(site, other)) ?? corridorBlocker(this.track,site,item?.modules?.board));
@@ -1894,7 +2351,7 @@ class StudioEditor {
     const prop = { ...current, ...transform };
     const size = this.footprints.get(prop.assetId);
     const radius = propTreeRadius(prop, size);
-    if (radius !== undefined) return treeClearance(prop.x, prop.z, radius, buildings);
+    if (radius !== undefined) return treeClearance(prop.x, prop.z, radius, buildings, this.track);
     const site = propBuildingSite(prop, size, describeAsset(prop.assetId, this.library.assets).name);
     return site && (buildings.find(other => buildingsOverlap(site, other)) ?? corridorBlocker(this.track,site,isBoard(prop.assetId)));
   }
@@ -1926,6 +2383,22 @@ class StudioEditor {
         this.strokeGrass('start', world);
         return;
       }
+      if (this.track && this.panel === 'line' && this.tool === 'select') {
+        const active = this.selectedLine;
+        const ptIdx = active && this.map.linePointAt(active, x, z);
+        if (active && ptIdx !== undefined) {
+          this.selection = {type:'line',id:active.id,index:ptIdx};
+          this.drag = { pointerId: event.pointerId, lastX: x, lastY: z, origin: { x, z },
+            mode: 'line-point', linePoint: { id: active.id, index: ptIdx }, before: structuredClone(this.project) };
+          this.map.canvas.setPointerCapture(event.pointerId);
+          return;
+        }
+        const hitLine = this.map.lineAt(this.track, this.lines, x, z);
+        if (hitLine) {
+          this.select({ type: 'line', id: hitLine.id });
+          return;
+        }
+      }
       if (this.track && this.panel === 'kerb' && !this.kerbPick) {
         const active = this.selectedKerb;
         const handle = active && this.map.kerbHandle(this.track, active, x, z);
@@ -1936,6 +2409,13 @@ class StudioEditor {
         }
       }
       if (this.panel === 'pit' && this.tool === 'select' && !this.pitAnchor && !this.addingPitPoint) {
+        const handle = this.curveHandle();
+        if (handle && Math.hypot(handle.tip.x-world.x,handle.tip.z-world.z) < this.map.metresFor(10)) {
+          this.drag = {pointerId:event.pointerId,lastX:x,lastY:z,origin:{x,z},mode:'pit-point',
+            pitPoint:{at:this.selectedPitPoint!.at,position:handle.center,handle}};
+          this.map.canvas.setPointerCapture(event.pointerId);
+          return;
+        }
         const point = this.map.pitPointAt(this.pitMapPoints(), x, z);
         if (point) {
           const position = pitControlPosition(this.pitBase!, this.pitPoints.find(control => control.at === point.at)!);
@@ -1973,6 +2453,19 @@ class StudioEditor {
     if (drag?.pointerId === event.pointerId) {
       if (drag.mode === 'grass') { this.strokeGrass('move', world); return; }
       if (drag.mode === 'kerb') { this.moveKerbDrag(drag, world, event.shiftKey); return; }
+      if (drag.mode === 'line-point' && drag.linePoint) {
+        if (Math.hypot(x-drag.origin.x,z-drag.origin.z)<2) return;
+        const snap = this.snapLinePoint({ x: world.x, y: 0, z: world.z }, options, drag.linePoint.index);
+        this.snapMarker = snap.marker;
+        const list = this.lines;
+        const target = list.find(l => l.id === drag.linePoint!.id);
+        if (target) {
+          target.points[drag.linePoint.index] = { x: snap.position.x, z: snap.position.z };
+          this.renderPreview();
+        }
+        this.drawMap();
+        return;
+      }
       if (drag.mode === 'pit-point') {
         if (Math.hypot(x - drag.origin.x, z - drag.origin.z) > 2) this.dragPitPoint(drag, world, event.shiftKey);
         this.drawMap();
@@ -1989,12 +2482,9 @@ class StudioEditor {
           if (!item || item.x === point.x && item.z === point.z) return;
           drag.before ??= structuredClone(this.project);
           Object.assign(item, point);
-          if (!this.dragFrame) this.dragFrame = requestAnimationFrame(() => {
-            this.dragFrame = 0;
-            this.rebuildTrack();
-            this.conflict = this.track && pavementConflict(this.track)?.position;
-            this.drawMap();
-          });
+          // Draw only the affected spline spans during a drag. Rebuild the BVH,
+          // pit and scenery once when the pointer is released.
+          this.conflict = undefined;
         } else if ((selected.type === 'prop' || selected.type === 'venue') && drag.original) {
           const start = this.map.world(drag.origin.x, drag.origin.z);
           const now = this.map.world(x, z);
@@ -2007,6 +2497,8 @@ class StudioEditor {
       }
       drag.lastX = x;
       drag.lastY = z;
+    } else if (!drag && this.tool === 'select' && !this.placingOnSurface) {
+      return;
     } else if (this.placingOnSurface) {
       const edit = this.placementEdit({ ...world, y: 0 }, options);
       this.cursor = edit.position;
@@ -2060,19 +2552,29 @@ class StudioEditor {
       else this.drawMap();
       return;
     }
+    if (drag.mode === 'line-point') {
+      if (drag.before && JSON.stringify(drag.before.lines) !== JSON.stringify(this.lines)) {
+        this.remember(drag.before);
+        this.update(false,true);
+      } else { this.drawMap(); this.renderInspector(); }
+      return;
+    }
     if (drag.mode === 'pit-point') {
       const points = this.pitDraft;
       this.pitDraft = undefined;
-      if (points) this.commitPitPoints(points, drag.pitPoint!.at);
+      const at = drag.pitPoint!.at;
+      if (points && this.pitBase && !drag.pitPoint?.handle && (at === 0 || at === 1))
+        this.moveJoinOrPoint(at,pitControlPosition(this.pitBase,points.find(p=>p.at===at)!));
+      else if (points) this.commitPitPoints(points, at);
       else this.drawMap();
       return;
     }
-    cancelAnimationFrame(this.dragFrame);
-    this.dragFrame = 0;
     const { x, z } = this.relative(event);
     if (drag.before) {
       this.remember(drag.before);
       this.update(drag.selection?.type === 'road');
+    } else if (drag.mode === 'move') {
+      this.renderPanels();
     } else if (drag.mode === 'click' && Math.hypot(x - drag.origin.x, z - drag.origin.z) < 14) {
       if (this.calibration) this.pickCalibrationPoint(this.map.world(x, z));
       else if (this.placingOnSurface) this.placeOnSurface({ ...this.map.world(x, z), y: 0 }, this.mapEdit(event.shiftKey));
@@ -2085,13 +2587,12 @@ class StudioEditor {
     this.draftedKerb = undefined;
     this.pitDraft = undefined;
     this.snapMarker = undefined;
-    cancelAnimationFrame(this.dragFrame);
-    this.dragFrame = 0;
     if (this.drag?.before) {
       const before = this.drag.before;
       this.project.points = before.points;
       this.project.props = before.props;
       this.project.venueScenery = before.venueScenery;
+      this.project.lines = before.lines;
       this.update();
     }
     this.drag = undefined;
@@ -2146,7 +2647,7 @@ class StudioEditor {
   }
 
   private startKerbDrag(event: PointerEvent, origin: MapPoint, point: MapPoint, existing?: StudioKerb,
-    handle?: 'start' | 'end'): void {
+    handle?: 'start' | 'end' | 'width'): void {
     const track = this.track!;
     const ground = track.queryGround(point.x, point.z);
     const at = ground.trackS / track.totalLength;
@@ -2172,6 +2673,13 @@ class StudioEditor {
     const min = 2 / track.totalLength;
     let { start, span } = original;
     if (this.tool === 'kerb') { start = at + Math.min(0, delta); span = Math.max(min, Math.abs(delta)); }
+    else if (handle === 'width') {
+      const ground = track.queryGround(point.x, point.z);
+      const edge = Math.abs(ground.trackOffset) - ground.trackHalfWidth - (original.offset ?? 0);
+      this.draftedKerb = { ...original, width: clamp(Math.round(edge * 20) / 20, 0.25, 3.5) };
+      this.drawMap();
+      return;
+    }
     else if (handle === 'end') span = clamp(span + delta, min, 0.95);
     else if (handle === 'start') {
       const changed = clamp(span - delta, min, 0.95);
@@ -2233,7 +2741,7 @@ class StudioEditor {
 
   private addPoint(position: MapPoint, y?: number, metresPerPixel = this.map.metresFor(1)): void {
     const { points } = this.project;
-    const limit = this.project.source ? 1200 : MAX_POINTS;
+    const limit = MAX_POINTS;
     if (points.length >= limit) { this.setMessage(`This circuit can have up to ${limit} road points.`); return; }
     if (points.some(point => Math.hypot(point.x - position.x, point.z - position.z) < 4)) {
       this.setMessage('Place the new road point farther from existing points.');
@@ -2344,7 +2852,11 @@ class StudioEditor {
 
   private dragPitPoint(drag: Drag, world: MapPoint, free: boolean): void {
     if (!this.track || !this.pitBase || !drag.pitPoint) return;
-    const { at, position } = drag.pitPoint;
+    const { at, position, handle } = drag.pitPoint;
+    if (handle) {
+      this.pitDraft = this.pitPoints.map(p => p.at === at ? {...p,tangent:handle.tangent(world)} : p);
+      return;
+    }
     const start = this.map.world(drag.origin.x, drag.origin.z);
     const target = { x: position.x + world.x - start.x, z: position.z + world.z - start.z, y: position.y };
     const edit = this.snapPosition(target, this.mapEdit(free), { type: 'pit-point', at });
@@ -2362,10 +2874,11 @@ class StudioEditor {
     }
     const distances = track.pitDistances;
     const i = distances.findIndex(distance => distance >= lane.s);
-    const knot = i > 0 && lane.s - distances[i - 1] < distances[i] - lane.s ? i - 1 : i;
+    if (i <= 0) return;
+    const knot = i - 1 + (lane.s - distances[i-1]) / Math.max(1e-6, distances[i] - distances[i-1]);
     const at = knot / (distances.length - 1);
-    if (this.pitPoints.some(point => Math.abs(distances[Math.round(point.at * (distances.length - 1))] - lane.s) < 6)) {
-      this.setMessage('Place the point at least 6 m from the existing pit points.');
+    if (this.pitPoints.some(point => Math.abs(distances[Math.round(point.at * (distances.length - 1))] - lane.s) < 3)) {
+      this.setMessage('Place the point at least 3 m from the existing pit points.');
       return;
     }
     if (knot <= 0 || knot >= distances.length - 1) return;
@@ -2380,28 +2893,35 @@ class StudioEditor {
     const edit = this.placementEdit(point, options);
     const { trackS, trackOffset } = track.queryGround(edit.position.x, edit.position.z);
     const sample = track.getSampleAtS(trackS);
-    const distance = pitAnchor === 'entry' ? track.totalLength - trackS : trackS;
-    if (Math.hypot(sample.pos.x - point.x, sample.pos.z - point.z) > clamp(options.metresPerPixel * 28, 8, 28) ||
-        distance < 10 || distance > track.totalLength * 0.49) {
-      this.setMessage('Pick the road on the correct side of start / finish.');
+    if (Math.hypot(sample.pos.x - point.x, sample.pos.z - point.z) > clamp(options.metresPerPixel * 28, 8, 28)) {
+      this.setMessage('Pick a point on the road.');
       return;
     }
     const at = pitAnchor === 'entry' ? 0 : 1;
     const position = pitJoin(track, pitAnchor, trackS, base[at ? base.length - 1 : 0], trackOffset);
     if (!position) return;
+    this.moveJoinOrPoint(at, position);
+  }
+
+  private moveJoinOrPoint(at: number, position: Vec3) {
+    const { track, pit } = this;
+    if (!track || !pit) return;
+    const pitAnchor = at === 0 ? 'entry' : 'exit';
+    const station = track.queryGround(position.x,position.z).trackS;
+    const distance = at === 0 ? track.totalLength - station : station;
     const activeDistance = pitAnchor === 'entry' ? track.totalLength - track.pitLane.entryS : track.pitLane.exitS;
-    if (pit.route !== 'parallel' || distance < 75 || distance > 1200 || Math.abs(distance - activeDistance) < 18) {
+    if ((at !== 0 && at !== 1) || pit.route !== 'parallel' || Math.abs(distance - activeDistance) < 12) {
       this.commitPitPoints(this.movePitPoint(at, position), at);
       return;
     }
     // Regenerate the taper for a long move on parallel pits, then keep the picked lateral position.
     const field = pitAnchor === 'entry' ? 'entryBefore' : 'exitAfter';
-    const draft = { ...pit, [field]: distance };
+    const draft = { ...pit, [field]: distance, entryT: undefined, exitT: undefined };
     let path: PitPath | undefined;
     buildStudioTrack({ ...this.project, pit: { ...draft, points: undefined } }, value => { path = value; });
     if (!path) { this.setMessage('Leave room between pit entry and exit for the team boxes.'); return; }
     const anchor = pitControlBase(path, at);
-    draft.points = this.pitPoints.map(p => p.at === at ? { at, x: position.x - anchor.x, y: position.y - anchor.y,
+    draft.points = this.pitPoints.map(p => p.at === at ? { ...p, x: position.x - anchor.x, y: position.y - anchor.y,
       z: position.z - anchor.z } : p);
     this.selection = { type: 'pit-point', at };
     this.setPit(draft);
@@ -2411,8 +2931,11 @@ class StudioEditor {
     const pit = this.pit;
     if (!pit) return;
     const at = field === 'entryBefore' ? 0 : 1;
-    this.setPit({ ...pit, [field]: distance, points: pit.points?.map(
-      point => point.at === at ? { at, x: 0, y: 0, z: 0 } : point) });
+    this.setPit({
+      ...pit, [field]: distance,
+      ...(field === 'entryBefore' ? { entryT: undefined } : { exitT: undefined }),
+      points: pit.points?.map(point => point.at === at ? { at, x: 0, y: 0, z: 0 } : point),
+    });
   }
 
   private propPlan(point: MapPoint, free: boolean) {

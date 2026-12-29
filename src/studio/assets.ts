@@ -185,6 +185,7 @@ export function disposeStudioObjects(...objects: THREE.Object3D[]): void {
   const textures = new Set<THREE.Texture>();
   for (const object of objects) object.traverse(node => {
     if (!(node instanceof THREE.Mesh) && !(node instanceof THREE.Line) && !(node instanceof THREE.Points)) return;
+    if (node instanceof THREE.InstancedMesh) node.dispose();
     geometries.add(node.geometry);
     for (const material of Array.isArray(node.material) ? node.material : [node.material]) materials.add(material);
   });

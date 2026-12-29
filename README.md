@@ -72,9 +72,9 @@
 
 ---
 
-## 🏁 The Grid: 17 GT3 Cars · 30 Circuits
+## 🏁 The Grid: 17 GT3 Cars · 29 Circuits
 
-<img src="docs/ads/ad-grid.jpg" alt="17 GT3 Cars · 30 Circuits — Spa, Monaco, Suzuka, Silverstone, Monza, Spielberg" width="100%" />
+<img src="docs/ads/ad-grid.jpg" alt="17 GT3 Cars · 29 Circuits — Spa, Suzuka, Silverstone, Monza, Spielberg" width="100%" />
 
 Every car carries its own physics spec, BoP-informed torque curve, setup baseline, custom livery, rim/tyre Workshop config, and per-track lap records.
 
@@ -108,7 +108,7 @@ Every car carries its own physics spec, BoP-informed torque curve, setup baselin
 </details>
 
 <details>
-<summary><strong>🗺️ View all 30 mapped Grand Prix circuits</strong></summary>
+<summary><strong>🗺️ View all 29 mapped Grand Prix circuits</strong></summary>
 
 <br />
 
@@ -117,7 +117,7 @@ Every car carries its own physics spec, BoP-informed torque curve, setup baselin
 | **Red Bull Ring** | Austria | `4.318 km` | **Shanghai** | China | `5.451 km` |
 | **Albert Park** | Australia | `5.278 km` | **Baku** | Azerbaijan | `6.003 km` |
 | **Buddh International** | India | `5.125 km` | **Las Vegas** | United States | `6.201 km` |
-| **Monaco** | Monaco | `3.337 km` | **Miami** | United States | `5.412 km` |
+| **Suzuka** | Japan | `5.807 km` | **Miami** | United States | `5.412 km` |
 | **Suzuka** | Japan | `5.807 km` | **Gilles-Villeneuve** | Canada | `4.361 km` |
 | **COTA** | United States | `5.513 km` | **Mexico City** | Mexico | `4.304 km` |
 | **Silverstone** | United Kingdom | `5.891 km` | **Interlagos** | Brazil | `4.309 km` |

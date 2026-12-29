@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { InputConditioner, keyboardLock, stickCurve, touchAxis } from '../src/input/inputConditioner';
+import { InputConditioner, keyboardLock, stickCurve, touchAxis, touchPedalMode } from '../src/input/inputConditioner';
 import { getDefaultControlSettings, InputManager } from '../src/input/inputManager';
 import { VehiclePhysics } from '../src/physics/vehiclePhysics';
 
@@ -21,6 +21,22 @@ it('only biases a deliberate countersteer tap during rear slip', () => {
   expect(keyboardLock(.2, 1, 15, car)).toBeGreaterThan(.2);
   expect(keyboardLock(-.2, -1, 15, car)).toBe(-.2);
   expect(keyboardLock(0, 0, 15, car)).toBe(0);
+});
+
+it('keeps classic pedals fully pressed at any height without affecting steering', () => {
+  for (const axis of ['throttle', 'brake'] as const) {
+    for (const fraction of [0, .25, .5, .75, 1]) {
+      expect(touchAxis(axis, fraction, 'classic')).toBe(1);
+      expect(touchAxis(axis, fraction, 'progressive')).toBe(1 - fraction);
+    }
+  }
+  expect(touchAxis('steer', .25, 'classic')).toBe(-.5);
+});
+
+it('inherits the previous mode until the phone pedal preference is set', () => {
+  expect(touchPedalMode({})).toBe('progressive');
+  expect(touchPedalMode({ gtKeyboardSteering: 'classic' })).toBe('classic');
+  expect(touchPedalMode({ gtKeyboardSteering: 'classic', touchPedals: 'progressive' })).toBe('progressive');
 });
 
 it('preserves simultaneous analog controls across fixed ticks and ignores stale devices', () => {

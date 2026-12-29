@@ -26,7 +26,6 @@ export const districtRoutes: DistrictRoute[] = JSON.parse(routes);
 
 // Driving notes follow the mapped lap in race direction.
 export const routeNotes: Record<string,string> = {
-  'mc-1929': 'Climb from Sainte Dévote to Casino Square, negotiate the hairpin and dive through the tunnel toward the harbour chicane.',
   'jp-1962': 'Link the Esses and Degner, pass under the crossover and return across it on the run from Spoon to 130R.',
   'us-2012': 'Brake uphill into the first left, then line up the Esses and the long back straight into Turn 12.',
   'gb-1948': 'Start on the Hamilton Straight, sweep through Abbey and build speed through Maggotts, Becketts and Chapel.',

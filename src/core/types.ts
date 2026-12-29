@@ -82,6 +82,7 @@ export interface DriverAssists {
 export interface ControlSettings {
   gtKeyboardSteering?: 'classic' | 'progressive';
   promptMode?: 'auto' | 'keyboard' | 'controller';
+  touchPedals?: 'classic' | 'progressive';
   touchSteering?: 'buttons' | 'tilt';
   tiltRangeDeg?: number;
   steerSensitivity: number;    // 0.4..2.0
@@ -112,6 +113,7 @@ export interface ControlSettings {
 }
 
 export interface GraphicsSettings {
+  basePreset?: Exclude<GraphicsPreset,'custom'>; // Preserve the sampling path when lighting is customised.
   preset: GraphicsPreset;
   resolutionScale: number;     // 0.65..1.0
   dynamicResolution: boolean;
@@ -121,6 +123,7 @@ export interface GraphicsSettings {
   motionBlur?: number;         // 0..1
   customMotionBlur?: boolean;  // Keep explicit choices even when presets change default blur.
   cinematicLighting?: boolean;
+  compactPost?: boolean; // Prefer a single HDR resolve with native 4x MSAA on High.
   exposure?: number;           // Exposure compensation in stops.
   bloom?: number;              // 0..1
   tracksideDetail: 0 | 1 | 2;  // 0=off, 1=med, 2=high
@@ -164,6 +167,7 @@ export interface WheelTelemetry {
   contactSlipRad?: number; // instantaneous kinematic angle before relaxation
   contactLongMs?: number;
   contactLatMs?: number;
+  kerbSpacingM?: number;
   kerbImpulse?: number; // normalized contact envelope
   steerAngleRad: number;
   angularVelocity: number;     // rad/s
@@ -327,6 +331,10 @@ export interface PerformanceMetrics {
   frameTimeMs: number;
   onePercentLowFps: number;
   physicsTimeMs: number;
+  gpuTimeMs?: number;
+  renderWidth?: number;
+  renderHeight?: number;
+  renderPath?: 'Native' | 'Compact HDR' | 'Full HDR';
   drawCalls: number;
   triangles: number;
   memoryMb: number | null;

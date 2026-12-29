@@ -6,7 +6,6 @@ import { buildCircuitEnvironment } from '../src/track/circuitEnvironment';
 import { CIRCUIT_PROFILES, getCircuitProfile } from '../src/track/circuitProfiles';
 import { DISTRICT_CIRCUITS, MAPPED_CIRCUITS } from '../src/track/mappedCircuits';
 import { buildTrackBarriers } from '../src/track/trackBarriers';
-import { buildGradeStructures } from '../src/track/districtDetails';
 
 function loadTerrainHeightFn(id: string, bounds: readonly number[]): (x: number, z: number) => number {
   const bytes = readFileSync(`public/assets/circuits/${id}-relief.bin`);
@@ -33,8 +32,8 @@ function loadTerrainHeightFn(id: string, bounds: readonly number[]): (x: number,
 const ALL_CIRCUITS = [...MAPPED_CIRCUITS, ...DISTRICT_CIRCUITS];
 
 describe('Circuit barrier and realism framework', () => {
-  it('defines a tailored visual profile for all 30 circuits', () => {
-    expect(ALL_CIRCUITS).toHaveLength(30);
+  it('defines a tailored visual profile for all 29 circuits', () => {
+    expect(ALL_CIRCUITS).toHaveLength(29);
     for (const c of ALL_CIRCUITS) {
       expect(CIRCUIT_PROFILES.has(c.id), c.id).toBe(true);
       const p = getCircuitProfile(c.id);
@@ -43,7 +42,7 @@ describe('Circuit barrier and realism framework', () => {
     }
   });
 
-  it('grounds every barrier retaining skirt below real terrain relief on all 30 circuits', () => {
+  it('grounds every barrier retaining skirt below real terrain relief on all 29 circuits', () => {
     for (const c of ALL_CIRCUITS) {
       const track = c.createTrack();
       const terrainHeight = loadTerrainHeightFn(c.id, c.landscape.bounds);
@@ -68,42 +67,25 @@ describe('Circuit barrier and realism framework', () => {
     }
   });
 
-  it('uses authentic multi-system guardings on Monaco matching the reference architecture', () => {
-    const monaco = DISTRICT_CIRCUITS.find(c => c.id === 'district-04')!;
-    const track = monaco.createTrack();
-    const terrainHeight = loadTerrainHeightFn(monaco.id, monaco.landscape.bounds);
+  it('uses authentic multi-system guardings and debris catch fencing on Marina Bay street circuit', () => {
+    const marina = DISTRICT_CIRCUITS.find(c => c.id === 'district-12')!;
+    const track = marina.createTrack();
+    const terrainHeight = loadTerrainHeightFn(marina.id, marina.landscape.bounds);
     const plan = planCircuitBarriers(track, {
-      venueId: monaco.id,
+      venueId: marina.id,
       terrainHeight,
-      brakingPoints: monaco.landscape.brakingPoints,
+      brakingPoints: marina.landscape.brakingPoints,
     });
 
     const systems = new Set(plan.sides.flatMap(sp => sp.stations.filter(s => !s.open).map(s => s.system)));
-    expect(systems.has('armco3')).toBe(true);
-    expect(systems.has('tecpro')).toBe(true);
-    expect(systems.has('wrap')).toBe(true);
     expect(systems.has('concrete')).toBe(true);
+    expect(systems.has('tecpro')).toBe(true);
 
-    // Fairmont Hairpin outer barrier (s ~ 1318, side +1) must be cushioned wrap
-    const outerHairpin = plan.sides[1].stations.find(st => st.s >= 1316 && st.s <= 1320)!;
-    expect(outerHairpin.system).toBe('wrap');
-    expect(outerHairpin.catchFence).toBe(true);
-
-    // Mirabeau drop overlooking terrain MUST use hard masonry retaining wall
-    const mirabeau = plan.sides[1].stations.filter(st => st.dropM > 15);
-    expect(mirabeau.length).toBeGreaterThan(20);
-    expect(mirabeau.every(st => st.useHardWall)).toBe(true);
-
-    // Terracotta sidewalks exist behind barriers and never intrude on opposing road arms
-    const sidewalkStations = plan.sides.flatMap(sp => sp.stations.filter(st => st.sidewalkWidth > 0));
-    expect(sidewalkStations.length).toBeGreaterThan(500);
-
-    // Build full barrier mesh + Monaco landmarks + tunnel and verify finite geometry & expected components
     const dummy = new Texture();
     const barriers = buildTrackBarriers(track, dummy, dummy, undefined, {
-      venueId: monaco.id,
+      venueId: marina.id,
       terrainHeight,
-      brakingPoints: monaco.landscape.brakingPoints,
+      brakingPoints: marina.landscape.brakingPoints,
     });
     const names = new Set<string>();
     barriers.traverse(obj => {
@@ -116,14 +98,8 @@ describe('Circuit barrier and realism framework', () => {
         expect(obj.boundingSphere!.radius, `${obj.name} radius`).toBeGreaterThan(20);
       }
     });
-    expect(names.has('Barrier · armco3')).toBe(true);
     expect(names.has('Barrier · tecpro')).toBe(true);
-    expect(names.has('Barrier · wrap')).toBe(true);
-    expect(names.has('Armco steel posts')).toBe(true);
-    expect(names.has('Retaining walls')).toBe(true);
-    expect(names.has('Trackside sidewalk')).toBe(true);
     expect(names.has('Debris barrier concrete')).toBe(true);
-    expect(names.has('Debris barrier splice plates')).toBe(true);
     expect(names.has('FIA debris catch fencing')).toBe(true);
     expect(names.has('FIA debris catch fencing (windowed)')).toBe(true);
     expect(names.has('Catch fence stanchions')).toBe(true);
@@ -131,7 +107,7 @@ describe('Circuit barrier and realism framework', () => {
     expect(names.has('Catch fence window frames')).toBe(true);
     expect(names.has('Catch fence turnbuckles')).toBe(true);
 
-    const env = buildCircuitEnvironment(track, monaco.landscape, terrainHeight);
+    const env = buildCircuitEnvironment(track, marina.landscape, terrainHeight);
     const envNames = new Set<string>();
     env.traverse(obj => {
       if (obj.name) envNames.add(obj.name);
@@ -140,19 +116,10 @@ describe('Circuit barrier and realism framework', () => {
         expect(obj.boundingSphere!.radius, `${obj.name} radius`).toBeGreaterThan(20);
       }
     });
-    expect(envNames.has('Monaco Fairmont Hairpin island')).toBe(true);
-    expect(envNames.has('Port Hercule quay and superyacht marina')).toBe(true);
     expect(envNames.has('Overhead sponsor gantries')).toBe(true);
+    expect(envNames.has('Bridge supports and decks')).toBe(true);
+    expect(envNames.has('Bridge walkway glazing')).toBe(true);
     expect(envNames.has('Streetlamp poles')).toBe(true);
-
-    const tunnel = buildGradeStructures(track, monaco.id, terrainHeight);
-    expect(tunnel?.name).toBe('Portier to the harbour');
-    tunnel?.traverse(obj => {
-      if (obj instanceof InstancedMesh) {
-        expect(obj.boundingSphere, `${obj.name} boundingSphere`).not.toBeNull();
-        expect(obj.boundingSphere!.radius, `${obj.name} radius`).toBeGreaterThan(20);
-      }
-    });
   });
 
   it('uses tyre walls on permanent Grand Prix circuits and grounds embankments cleanly', () => {

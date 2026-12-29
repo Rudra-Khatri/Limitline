@@ -1,17 +1,17 @@
 .settings-screen {
-  --settings-bg: #0b1419;
-  --settings-panel: #142128;
-  --settings-row: #18272f;
-  --settings-line: #33454e;
-  --settings-muted: #aebfc5;
-  --settings-text: #eff6f4;
+  --settings-bg: #0a0b0e;
+  --settings-panel: #111318;
+  --settings-row: #161920;
+  --settings-line: rgba(255, 255, 255, 0.11);
+  --settings-muted: #98a2b0;
+  --settings-text: #f4f6f9;
   padding: max(clamp(12px, 4vw, 56px), env(safe-area-inset-top))
     max(clamp(12px, 4vw, 56px), env(safe-area-inset-right))
     max(clamp(12px, 4vw, 56px), env(safe-area-inset-bottom))
     max(clamp(12px, 4vw, 56px), env(safe-area-inset-left));
   color: var(--settings-text);
   background:
-    linear-gradient(110deg, #0b1419 22%, #14252b 68%, #233e38),
+    linear-gradient(110deg, #0a0b0e 22%, #12141a 68%, #1c1f27),
     var(--settings-bg);
   backdrop-filter: none;
 }
@@ -33,8 +33,8 @@
   border-top: 2px solid var(--interface-accent);
   border-bottom: 1px solid var(--settings-line);
   background:
-    repeating-linear-gradient(130deg, #b8efaa19 0 1px, transparent 1px 11px) right / 22% 100% no-repeat,
-    linear-gradient(110deg, #101a20 46%, #243c35);
+    repeating-linear-gradient(130deg, rgba(255, 255, 255, 0.04) 0 1px, transparent 1px 11px) right / 22% 100% no-repeat,
+    linear-gradient(110deg, #0f1116 46%, #1b1e26);
 }
 
 .settings-header h2 {
@@ -93,8 +93,8 @@
 .settings-nav-btn svg { opacity: 0; }
 
 .settings-nav .settings-nav-btn.active {
-  color: var(--interface-accent);
-  background: #23362c;
+  color: #ffffff;
+  background: #1d2028;
   box-shadow: inset 3px 0 var(--interface-accent);
 }
 
@@ -140,22 +140,22 @@
 .setting-row:nth-child(odd) { background: var(--settings-panel); }
 
 .setting-row.is-current {
-  background: #23363a;
-  box-shadow: inset 2px 0 #89aa92;
+  background: #1d2129;
+  box-shadow: inset 2px 0 rgba(255, 255, 255, 0.45);
 }
 
 .setting-row:has(:focus-visible, .gp-focus) {
-  background: #283c36;
+  background: #241c1f;
   box-shadow: inset 2px 0 var(--interface-accent);
 }
 
 @media (hover: hover) {
   .setting-row:hover {
-    background: #23363a;
-    box-shadow: inset 2px 0 #89aa92;
+    background: #1d2129;
+    box-shadow: inset 2px 0 rgba(255, 255, 255, 0.45);
   }
 
-  .settings-console button:not(:disabled, .settings-save):hover { background-color: #bde6cb16; }
+  .settings-console button:not(:disabled, .settings-save):hover { background-color: rgba(255, 255, 255, 0.06); }
 }
 
 .setting-label-wrap {
@@ -220,9 +220,9 @@
 
 .settings-console .setting-tip:hover,
 .settings-console .setting-tip:focus-visible {
-  color: var(--interface-accent);
+  color: #ffffff;
   border-color: var(--interface-accent);
-  background: #23362c;
+  background: #2a1d20;
 }
 
 .setting-tooltip {
@@ -390,7 +390,8 @@
 .setting-touch { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 
 .settings-console .setting-touch button[aria-pressed="true"] {
-  background: #2b422d;
+  background: #2c1e21;
+  color: #ffffff;
   box-shadow: inset 0 -2px var(--interface-accent);
 }
 
@@ -408,7 +409,7 @@
   min-width: 0;
   padding: 24px 17px;
   border-left: 1px solid var(--settings-line);
-  background: linear-gradient(165deg, #1c3033, #152229 48%);
+  background: linear-gradient(165deg, #161920, #0f1116 48%);
   overflow: auto;
 }
 
@@ -433,7 +434,7 @@
   min-height: 62px;
   padding: 8px 18px;
   border-top: 1px solid var(--settings-line);
-  background: #101c22;
+  background: #0d0f13;
 }
 
 .settings-footer button {
@@ -450,11 +451,11 @@
 
 .settings-footer .settings-save {
   min-width: 144px;
-  color: #172211;
+  color: #ffffff;
   background: var(--interface-accent);
 }
 
-.settings-footer .settings-save:hover { background: #dcffa0; }
+.settings-footer .settings-save:hover { background: #f03840; }
 
 .settings-console :is(button, input):focus-visible,
 .settings-console .gp-focus {
@@ -462,7 +463,7 @@
   outline-offset: -3px;
 }
 
-.settings-console .settings-save:is(:focus-visible, .gp-focus) { outline-color: #172211; }
+.settings-console .settings-save:is(:focus-visible, .gp-focus) { outline-color: #ffffff; }
 
 @media (max-width: 900px), (max-height: 540px) {
   .settings-screen {

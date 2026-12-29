@@ -124,6 +124,24 @@ export function scannedGround(
     'varying vec3 vTurfViewVec;',
     ...(hillside ? [] : ['uniform sampler2D groundMacro;', 'varying vec3 vGroundSite;']),
     ...(verge ? ['uniform vec3 uTurfMow;', 'varying vec4 vTurfFrame;', 'varying vec2 vTurfDir;'] : []),
+    `float turfHash21(vec2 p) {
+      p = fract(p * vec2(123.34, 456.21));
+      p += dot(p, p + 45.32);
+      return fract(p.x * p.y);
+    }
+    float turfNoise(vec2 p) {
+      vec2 i = floor(p);
+      vec2 f = fract(p);
+      f = f * f * (3.0 - 2.0 * f);
+      return mix(
+        mix(turfHash21(i), turfHash21(i + vec2(1.0, 0.0)), f.x),
+        mix(turfHash21(i + vec2(0.0, 1.0)), turfHash21(i + vec2(1.0, 1.0)), f.x),
+        f.y
+      );
+    }
+    float turfFbm(vec2 p) {
+      return turfNoise(p) * 0.62 + turfNoise(p * 2.07 + vec2(19.3, 7.1)) * 0.38;
+    }`,
   ].join('\n') + '\n';
 
   const hillsideBase = `
@@ -157,19 +175,22 @@ export function scannedGround(
       vec3 turfViewDirW = vTurfViewVec / max(turfCamDist, 0.0001);
       float nearGround = 1.0 - smoothstep(55.0, 125.0, turfCamDist);
       float macroDistBlend = smoothstep(18.0, 95.0, turfCamDist) * 0.48;
-      // Rotate the secondary macro sample 37 deg so close blade density never forms a tiling grid.
+      // Pure-ALU multi-scale organic meadow noise (zero extra texture fetches, breaks all tiling grids).
+      float broadFbm = turfFbm(groundXZ * 0.017 + vec2(3.7, 9.2));
+      float clumpFbm = turfFbm(groundXZ * 0.088 + vec2(-11.4, 5.8));
+      float tuftDetail = turfNoise(groundXZ * 0.38 + vec2(7.3, -4.1));
+      // Domain-warp & rotate the secondary macro sample so straights never show a repeating lawn tile.
       vec2 turfUV = groundXZ / ${turfScale};
-      vec2 turfUV2 = vec2(groundXZ.x * 0.7986 - groundXZ.y * 0.6018, groundXZ.x * 0.6018 + groundXZ.y * 0.7986) / 9.4;
+      vec2 turfUV2 = (vec2(groundXZ.x * 0.7986 - groundXZ.y * 0.6018, groundXZ.x * 0.6018 + groundXZ.y * 0.7986) + vec2(broadFbm, clumpFbm) * 2.6) / 9.4;
       vec2 soilUV = groundXZ / ${soilScale};
       // Derivatives must be evaluated before any distance or mask branch.
       vec2 tx = dFdx(turfUV), ty = dFdy(turfUV);
       vec2 tx2 = dFdx(turfUV2), ty2 = dFdy(turfUV2);
       vec2 sx = dFdx(soilUV), sy = dFdy(soilUV);
       ${verge ? `
-      float laneCoord = vTurfFrame.x / uTurfMow.x;
-      float laneAA = clamp(fwidth(laneCoord) * 1.5, 0.04, 0.48);
-      float crossCoord = vTurfFrame.y * uTurfMow.y;
-      float crossAA = clamp(fwidth(crossCoord) * 1.5, 0.04, 0.48);
+      float mowWobble = (clumpFbm - 0.5) * 0.20 + (broadFbm - 0.5) * 0.16;
+      float laneCoord = (vTurfFrame.x + mowWobble * 1.4) / max(uTurfMow.x, 1.0);
+      float laneAA = clamp(fwidth(laneCoord) * 1.35, 0.04, 0.48);
       ` : ''}
 
       vec3 turfAlbedo = vec3(0.0);
@@ -190,25 +211,25 @@ export function scannedGround(
         turfTipH = h0;
 
         // Cheap dual-wave rolling wind shimmer driven by a single frame uniform.
-        float windGust = 0.5 + 0.5 * sin(dot(groundXZ, vec2(0.31, 0.24)) - uTurfTime * 1.85 + field * 4.5);
-        float windRipple = 0.5 + 0.5 * sin(dot(groundXZ, vec2(-0.18, 0.43)) - uTurfTime * 2.6 + macroFine * 3.1);
+        float windGust = 0.5 + 0.5 * sin(dot(groundXZ, vec2(0.31, 0.24)) - uTurfTime * 1.85 + broadFbm * 5.2);
+        float windRipple = 0.5 + 0.5 * sin(dot(groundXZ, vec2(-0.18, 0.43)) - uTurfTime * 2.6 + clumpFbm * 3.8);
         windWave = windGust * 0.65 + windRipple * 0.35;
 
         if (nearGround > 0.0) {
-          // Grazing-angle 2-layer height parallax (~4.8 cm real mown turf depth, zero extra geometry).
+          // Grazing-angle 2-layer height parallax (~5.2 cm real mown turf depth, zero extra geometry).
           float grazing = clamp(length(turfViewDirW.xz) / max(abs(turfViewDirW.y), 0.24), 0.0, 2.8);
-          vec2 pDir = normalize(turfViewDirW.xz + vec2(0.00001)) * (grazing * ${verge ? '0.0072' : '0.0044'} * nearGround);
+          vec2 pDir = normalize(turfViewDirW.xz + vec2(0.00001)) * (grazing * ${verge ? '0.0076' : '0.0046'} * nearGround);
           vec2 windShift = vec2(0.0030, 0.0022) * (windWave - 0.5) * nearGround;
           vec3 tipTex = textureGrad(turfColor, turfUV - pDir * (1.0 - h0 * 0.5) + windShift, tx, ty).rgb;
           float h1 = smoothstep(0.10, 0.30, dot(tipTex, vec3(0.2126, 0.7152, 0.0722)));
-          float tipCover = smoothstep(0.18, 0.78, h1);
-          vec3 rootShaded = baseTex * mix(0.66, 0.94, h0);
-          vec3 tipLit = tipTex * mix(0.92, 1.18, h1);
-          vec3 layered = mix(rootShaded, tipLit, tipCover * 0.68);
+          float tipCover = smoothstep(0.16, 0.78, h1);
+          vec3 rootShaded = baseTex * mix(0.60, 0.92, h0);
+          vec3 tipLit = tipTex * mix(0.92, 1.24, h1);
+          vec3 layered = mix(rootShaded, tipLit, tipCover * 0.72);
           // Deep root self-shadowing between blades gives plush 3D thickness without alpha cutout shimmer.
-          float rootAo = mix(0.68, 1.06, max(h0 * 0.45, h1 * 0.92));
+          float rootAo = mix(0.62, 1.08, max(h0 * 0.42, h1 * 0.94));
           bladeColor = mix(baseTex, layered * rootAo, nearGround);
-          turfTipH = mix(h0, h1, tipCover * 0.68 * nearGround);
+          turfTipH = mix(h0, h1, tipCover * 0.72 * nearGround);
 
           vec2 tNrm = textureGrad(turfNormal, turfUV, tx, ty).rg * 2.0 - 1.0;
           groundSlope = tNrm * ${normalScale};
@@ -220,54 +241,67 @@ export function scannedGround(
           bladeColor = mix(bladeColor, macroTex, macroDistBlend);
         }
 
-        // Broad organic pasture variation breaks up large lawn expanses.
-        float dryPatch = smoothstep(0.30, 0.78, field * 0.65 + macroFine * 0.35 + uTurfDryness * 0.35);
-        vec3 organicTint = mix(vec3(0.88, 0.96, 0.86), vec3(1.15, 1.04, 0.82), dryPatch);
-        turfAlbedo = bladeColor * uTurfTint * organicTint * (0.84 + 0.32 * field);
+        // Rich multi-scale organic meadow variation: deep damp emerald hollows, bright sunlit clover
+        // clumps, warm dry golden-olive patches, and subtle brown earth hints (zero flat lawn look).
+        float fieldBlend = broadFbm * 0.58 + field * 0.42;
+        float dryPatch = smoothstep(0.36, 0.80, broadFbm * 0.55 + clumpFbm * 0.35 + uTurfDryness * 0.42);
+        float cloverPatch = smoothstep(0.56, 0.84, clumpFbm * 0.72 + tuftDetail * 0.28) * (1.0 - dryPatch * 0.65);
+        float dampHollow = smoothstep(0.18, 0.52, 1.0 - fieldBlend);
+        float microStraw = smoothstep(0.58, 0.92, tuftDetail) * (0.45 + 0.55 * nearGround);
+        vec3 organicTint = mix(vec3(0.76, 0.92, 0.72), vec3(1.26, 1.08, 0.66), dryPatch);
+        organicTint = mix(organicTint, vec3(1.10, 1.20, 0.78), cloverPatch * 0.55);
+        organicTint = mix(organicTint, vec3(0.70, 0.82, 0.66), dampHollow * 0.35);
+        organicTint = mix(organicTint, vec3(1.22, 1.00, 0.64), microStraw * 0.28 * (0.5 + 0.5 * dryPatch));
+        float clumpShade = 0.76 + 0.30 * fieldBlend + 0.16 * (clumpFbm - 0.5) + 0.12 * (tuftDetail - 0.5) * nearGround;
+        turfAlbedo = bladeColor * uTurfTint * organicTint * clumpShade;
         // Subtle rolling breeze highlight modulation across blade tips.
-        turfAlbedo *= 1.0 + (windWave - 0.5) * (0.045 + 0.045 * turfTipH) * (0.35 + 0.65 * nearGround);
+        turfAlbedo *= 1.0 + (windWave - 0.5) * (0.048 + 0.048 * turfTipH) * (0.35 + 0.65 * nearGround);
 
         ${verge ? `
-        // Track-aligned mowing stripes with real-time view & sun directional blade anisotropy.
-        float stripePar = smoothstep(-laneAA, laneAA, sin(laneCoord * 3.14159265));
-        float stripeCross = smoothstep(-crossAA, crossAA, sin(crossCoord * 3.14159265));
-        float wideLawn = smoothstep(5.5, 11.5, vTurfFrame.x);
-        float mowDir = mix(stripePar, mix(stripePar, stripeCross, 0.42), wideLawn) * 2.0 - 1.0;
+        // Sweeping contour-aligned mowing bands (no plaid checkerboard) with view & sun blade anisotropy.
+        float mowWave = sin(laneCoord * 3.14159265);
+        float mowDir = smoothstep(-laneAA, laneAA, mowWave) * 2.0 - 1.0;
+        float mowSeam = (1.0 - smoothstep(0.0, 0.14 + laneAA, abs(mowWave))) * smoothstep(0.22, 0.85, turfEdgeRaw);
         vec2 trackFwd = normalize(vTurfDir + vec2(0.00001));
         vec2 bladeLean = trackFwd * mowDir;
         float viewAlong = dot(bladeLean, normalize(turfViewDirW.xz + vec2(0.00001)));
         float sunAlong = dot(bladeLean, normalize(uSunDir.xz + vec2(0.00001)));
         float stripeAniso = 0.55 * viewAlong + 0.45 * sunAlong;
-        mowSignal = clamp(mowDir * 0.42 + stripeAniso * 0.68, -1.0, 1.0);
+        mowSignal = clamp(mowDir * 0.46 + stripeAniso * 0.68, -1.0, 1.0);
         mowSheenBoost = 0.5 + 0.5 * mowSignal;
-        // Subtle organic lawn lanes (let real 3D rolling embankment normals & meadow sun/shade carry the realism).
-        stripeAmp = uTurfMow.z * 0.38 * smoothstep(0.15, 0.65, turfEdgeRaw) * (1.0 - smoothstep(140.0, 420.0, turfCamDist));
-        vec3 mowTint = mix(vec3(0.89, 0.91, 0.85), vec3(1.10, 1.08, 0.96), mowSheenBoost);
+        float mowReach = 1.0 - smoothstep(14.0, 30.0, vTurfFrame.x);
+        float mowPatch = 0.68 + 0.32 * broadFbm;
+        stripeAmp = uTurfMow.z * 0.56 * mowReach * mowPatch * smoothstep(0.14, 0.62, turfEdgeRaw) * (1.0 - smoothstep(160.0, 440.0, turfCamDist));
+        vec3 mowTint = mix(vec3(0.84, 0.88, 0.79), vec3(1.14, 1.12, 0.94), mowSheenBoost);
         turfAlbedo *= mix(vec3(1.0), mowTint, stripeAmp);
+        // Subtle darker mower-deck overlap line between adjacent curved bands.
+        turfAlbedo *= 1.0 - 0.085 * mowSeam * stripeAmp;
 
-        // Gentle normal lean along mowing lanes + breeze gusts so direct sun sculpts stripes naturally.
+        // Gentle normal lean along mowing lanes + breeze gusts so direct sun sculpts bands naturally.
         if (nearGround > 0.0) {
-          groundSlope += bladeLean * (0.10 * stripeAmp) + vec2(0.07, 0.05) * (windWave - 0.5);
+          groundSlope += bladeLean * (0.12 * stripeAmp) + vec2(0.075, 0.055) * (windWave - 0.5);
         }
 
-        // Subtle off-line corner tyre-wear scuff & warm sandy patches along the outer barrier base.
-        float scuffBand = smoothstep(0.35, 0.95, turfEdgeRaw) * (1.0 - smoothstep(0.15, 0.45, vTurfFrame.z));
-        float scuffNoise = smoothstep(0.42, 0.80, macroFine * 0.6 + h0 * 0.4);
-        float scuff = vTurfFrame.w * scuffBand * scuffNoise * 0.28;
-        turfAlbedo = mix(turfAlbedo, turfAlbedo * vec3(1.18, 0.98, 0.72), scuff);
-        float barrierSand = smoothstep(0.76, 1.0, vTurfFrame.z) * smoothstep(0.46, 0.82, macroFine * 0.65 + field * 0.35);
-        turfAlbedo = mix(turfAlbedo, vec3(0.14, 0.115, 0.075), barrierSand * 0.36);
+        // Irregular sun-baked/worn turf & off-line corner tyre-scuff near edge and barrier base.
+        float scuffBand = smoothstep(0.30, 0.92, turfEdgeRaw) * (1.0 - smoothstep(0.12, 0.48, vTurfFrame.z));
+        float scuffNoise = smoothstep(0.36, 0.78, clumpFbm * 0.58 + tuftDetail * 0.42);
+        float edgeWear = (1.0 - smoothstep(0.0, 1.15, vTurfFrame.x)) * smoothstep(0.46, 0.86, clumpFbm * 0.6 + tuftDetail * 0.4);
+        float scuff = clamp(vTurfFrame.w * scuffBand * scuffNoise * 0.36 + edgeWear * 0.28, 0.0, 0.60);
+        turfAlbedo = mix(turfAlbedo, vec3(0.195, 0.165, 0.088), scuff);
+        float barrierSand = smoothstep(0.74, 1.0, vTurfFrame.z) * smoothstep(0.40, 0.80, clumpFbm * 0.60 + broadFbm * 0.40);
+        turfAlbedo = mix(turfAlbedo, vec3(0.14, 0.115, 0.075), barrierSand * 0.42);
 
         // Grounding contact AO beneath the outer Armco/tyre barrier.
-        turfAlbedo *= mix(1.0, 0.58, smoothstep(0.78, 1.0, vTurfFrame.z));
+        turfAlbedo *= mix(1.0, 0.56, smoothstep(0.78, 1.0, vTurfFrame.z));
 
-        // Organic sandy/dusty soil lip and subtle recessed crease right beside the white line / kerb.
-        float edgeWindow = smoothstep(0.02, 0.16, turfEdgeRaw) * (1.0 - smoothstep(0.76, 0.92, turfEdgeRaw));
-        float tuftBreak = ((h0 - 0.5) * 0.46 + (macroFine - 0.5) * 0.36 + (field - 0.5) * 0.24) * edgeWindow;
-        turfMask = smoothstep(0.06, 0.86, turfEdgeRaw + tuftBreak);
-        float soilCrease = smoothstep(0.0, 0.22, turfEdgeRaw) * (1.0 - smoothstep(0.22, 0.68, turfEdgeRaw));
-        turfAlbedo = mix(turfAlbedo, vec3(0.145, 0.120, 0.072), soilCrease * (0.30 + 0.26 * (1.0 - h0)));
-        turfAlbedo *= mix(0.78, 1.0, smoothstep(0.0, 0.24, turfMask));
+        // Organic sandy/dusty soil lip and feathered tufted break right beside the white line / kerb.
+        float edgeWindow = smoothstep(0.01, 0.18, turfEdgeRaw) * (1.0 - smoothstep(0.70, 0.94, turfEdgeRaw));
+        float tuftBreak = ((h0 - 0.5) * 0.52 + (tuftDetail - 0.5) * 0.48 + (clumpFbm - 0.5) * 0.34) * edgeWindow;
+        turfMask = smoothstep(0.06, 0.88, turfEdgeRaw + tuftBreak);
+        float soilCrease = smoothstep(0.0, 0.26, turfEdgeRaw) * (1.0 - smoothstep(0.24, 0.72, turfEdgeRaw));
+        float soilPatch = soilCrease * (0.26 + 0.32 * (1.0 - h0) + 0.26 * (1.0 - tuftDetail));
+        turfAlbedo = mix(turfAlbedo, vec3(0.155, 0.128, 0.076), clamp(soilPatch, 0.0, 0.72));
+        turfAlbedo *= mix(0.74, 1.0, smoothstep(0.0, 0.26, turfMask));
         ` : `
         turfMask = turfEdgeRaw;
         `}

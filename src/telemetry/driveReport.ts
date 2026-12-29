@@ -18,7 +18,8 @@ function distribution(data: Float32Array, count: number) {
 interface TimerExtension { TIME_ELAPSED_EXT: number; GPU_DISJOINT_EXT: number }
 
 // Sample intermittently, never wait for the GPU, and discard disjoint intervals.
-class GpuTimer {
+export class GpuTimer {
+  lastMs?: number;
   private readonly ext: TimerExtension | null;
   private query: WebGLQuery | null = null;
   private index = -1;
@@ -27,14 +28,15 @@ class GpuTimer {
     this.ext = gl.getExtension('EXT_disjoint_timer_query_webgl2');
   }
 
-  begin(index: number, samples: Float32Array) {
+  begin(index: number, samples?: Float32Array) {
     const { gl, ext } = this;
     if (!ext || index % 15 !== 0 || gl.isContextLost()) return;
     const target = ext.TIME_ELAPSED_EXT;
     const disjoint = gl.getParameter(ext.GPU_DISJOINT_EXT);
     if (this.query) {
       if (!disjoint && !gl.getQueryParameter(this.query, gl.QUERY_RESULT_AVAILABLE)) return;
-      if (!disjoint) samples[this.index] = gl.getQueryParameter(this.query, gl.QUERY_RESULT) / 1e6;
+      this.lastMs = disjoint ? undefined : gl.getQueryParameter(this.query, gl.QUERY_RESULT) / 1e6;
+      if (samples && this.lastMs !== undefined) samples[this.index] = this.lastMs;
       this.dispose();
     }
     if (disjoint || gl.getQuery(target, gl.CURRENT_QUERY)) return;
