@@ -1,4 +1,4 @@
-import { touchAxis, touchPedalMode } from '../input/inputConditioner';
+import { touchAxis, touchPedalMode, touchSteerCurve } from '../input/inputConditioner';
 import type { HudLayoutData } from '../core/types';
 import type { InputManager, TouchControl } from '../input/inputManager';
 import type { SimUiSnapshot } from '../sim/simulator';
@@ -175,16 +175,19 @@ export class TouchDriving {
   private setPressed(button: HTMLButtonElement, event?: PointerEvent): void {
     const axis = button.dataset.touch;
     if (axis === 'steer' || axis === 'brake' || axis === 'throttle') {
+      let raw = 0;
       let value = 0;
       if (event) {
         const rect = button.getBoundingClientRect();
-        value = touchAxis(axis, axis === 'steer'
+        raw = touchAxis(axis, axis === 'steer'
           ? (event.clientX - rect.left) / rect.width
           : (event.clientY - rect.top) / rect.height, this.pedalMode);
+        value = axis === 'steer' ? touchSteerCurve(raw, this.input.settings.steerLinearity ?? 1.55) : raw;
         this.input.setTouchAxis(axis, value);
       } else this.input.releaseTouchAxis(axis);
       if (axis === 'steer') {
-        button.style.setProperty('--level', `${50 + value * 50}%`);
+        // Keep the wheel puck anchored 1:1 under the thumb while rendering real curved lock on the bar & ring.
+        button.style.setProperty('--level', `${50 + raw * 50}%`);
         button.style.setProperty('--steer-from', `${value < 0 ? 50 + value * 50 : 50}%`);
         button.style.setProperty('--steer-width', `${Math.abs(value) * 50}%`);
         button.style.setProperty('--steer-deg', (value * 110).toFixed(1));

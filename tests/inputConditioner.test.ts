@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { InputConditioner, keyboardLock, stickCurve, touchAxis, touchPedalMode } from '../src/input/inputConditioner';
+import { InputConditioner, keyboardLock, stickCurve, touchAxis, touchPedalMode, touchSteerCurve } from '../src/input/inputConditioner';
 import { getDefaultControlSettings, InputManager } from '../src/input/inputManager';
 import { VehiclePhysics } from '../src/physics/vehiclePhysics';
 
@@ -102,4 +102,60 @@ it('pulses separate motors for slip, ABS, kerbs and landing and tolerates missin
   expect(actuator.playEffect.mock.calls[2][1].strongMagnitude).toBeGreaterThan(.6);
   c.reset();
   expect(actuator.reset).toHaveBeenCalledOnce();
+});
+
+it('applies a smooth center precision curve to touch steering while preserving full lock', () => {
+  expect(touchSteerCurve(0)).toBe(0);
+  expect(touchSteerCurve(0.02)).toBe(0);
+  expect(touchSteerCurve(-0.02)).toBe(0);
+  expect(touchSteerCurve(0.5)).toBeGreaterThan(0);
+  expect(touchSteerCurve(0.5)).toBeLessThan(0.5);
+  expect(touchSteerCurve(-0.5)).toBeCloseTo(-touchSteerCurve(0.5), 8);
+  expect(touchSteerCurve(1)).toBe(1);
+  expect(touchSteerCurve(-1)).toBe(-1);
+});
+
+it('emits rate-limited mobile haptic ticks on touch shifts, limiter toggles, and heavy kerbs', () => {
+  const vibrate = vi.fn(() => true);
+  vi.stubGlobal('navigator', { vibrate });
+  const c = new InputConditioner();
+  const car = new VehiclePhysics().telemetry;
+  const settings = getDefaultControlSettings();
+  c.use('keyboard');
+  car.gear = 2;
+  c.feedback(car, null, settings, 100);
+  car.gear = 3;
+  c.feedback(car, null, settings, 200);
+  expect(vibrate).not.toHaveBeenCalled();
+
+  c.use('touch');
+  car.gear = 2;
+  c.feedback(car, null, settings, 300);
+  car.gear = 3;
+  c.feedback(car, null, settings, 400);
+  expect(vibrate).toHaveBeenCalledTimes(1);
+  expect(vibrate).toHaveBeenLastCalledWith(expect.any(Number));
+
+  // Rate limit blocks immediate repeat within 65ms.
+  car.gear = 4;
+  c.feedback(car, null, settings, 430);
+  expect(vibrate).toHaveBeenCalledTimes(1);
+
+  // Pit limiter toggle emits double tick.
+  car.pitLimiterActive = true;
+  c.feedback(car, null, settings, 520);
+  expect(vibrate).toHaveBeenLastCalledWith([10, 28, 10]);
+
+  // Heavy kerb strike emits bump tick.
+  car.wheels[0].grounded = true;
+  car.wheels[0].normalLoadN = 3600;
+  car.wheels[0].kerbImpulse = 0.85;
+  c.feedback(car, null, settings, 620);
+  expect(vibrate).toHaveBeenCalledTimes(3);
+
+  // Disabled vibration skips haptics.
+  car.wheels[0].kerbImpulse = 0.9;
+  c.feedback(car, null, { ...settings, vibration: false }, 720);
+  expect(vibrate).toHaveBeenCalledTimes(3);
+  c.reset();
 });

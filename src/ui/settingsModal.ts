@@ -385,7 +385,7 @@ export function openSettingsModal(
         c.inputSmoothing, [0, 0.9, 0.05], percent, n => { c.inputSmoothing = n; })}
       ${toggle('c-mouse', 'Mouse steering', 'Use the mouse to steer.',
         c.mouseSteering, on => { c.mouseSteering = on; })}
-      ${toggle('c-vib', 'Controller vibration', 'Enables haptic feedback on supported controllers.',
+      ${toggle('c-vib', 'Vibration & haptics', 'Enables haptic feedback on supported controllers and touch controls.',
         c.vibration, on => { c.vibration = on; })}
       ${slider('c-ffb', 'Vibration strength', 'Sets the intensity of controller vibration.',
         c.ffbStrength, [0, 1, 0.05], percent, n => { c.ffbStrength = n; })}

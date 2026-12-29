@@ -14,6 +14,13 @@ export function touchAxis(axis: AnalogTouch, fraction: number, mode: 'classic' |
   return axis === 'steer' ? clamp(2 * fraction - 1, -1, 1) : clamp(1 - fraction, 0, 1);
 }
 
+/** Smooth center precision curve for touch steering sliders while keeping exact full lock at bar edges. */
+export function touchSteerCurve(raw: number, exponent = 1.55, deadZone = 0.025) {
+  if (!Number.isFinite(raw) || Math.abs(raw) <= deadZone) return 0;
+  const exp = clamp(exponent, 1, 2.2);
+  return Math.sign(raw) * clamp((Math.abs(raw) - deadZone) / (1 - deadZone), 0, 1) ** exp;
+}
+
 export function stickCurve(raw: number, deadZone = .06, exponent = 1.6) {
   if (!Number.isFinite(raw) || Math.abs(raw) <= deadZone) return 0;
   return Math.sign(raw) * clamp((Math.abs(raw) - deadZone) / (1 - deadZone), 0, 1) ** exponent;
@@ -47,6 +54,10 @@ export class InputConditioner {
   private impact = 0;
   private landingUntil = -Infinity;
   private actuator?: GamepadHapticActuator;
+  private lastMobileVibe = -Infinity;
+  private lastMobileGear?: number;
+  private lastMobileLimiter?: boolean;
+  private lastMobileImpact?: VehicleTelemetry['impact'];
 
   use(source: Source) {
     if (source === this.source) return;
@@ -80,7 +91,12 @@ export class InputConditioner {
   }
 
   feedback(car: VehicleTelemetry, pad: Gamepad | null, settings: ControlSettings, now: number) {
-    if (!settings.vibration || !pad || this.source !== 'gamepad') return;
+    if (!settings.vibration) return;
+    if (this.source === 'touch' || this.source === 'tilt') {
+      this.mobileHaptics(car, settings, now);
+      return;
+    }
+    if (!pad || this.source !== 'gamepad') return;
     let load = 0, slip = 0, kerb = 0;
     for (let i = 0; i < 4; i++) {
       const w = car.wheels[i];
@@ -109,12 +125,52 @@ export class InputConditioner {
     } catch { /* Some browsers expose an inactive actuator. */ }
   }
 
+  private mobileHaptics(car: VehicleTelemetry, settings: ControlSettings, now: number) {
+    const prevGear = this.lastMobileGear;
+    const prevLimiter = this.lastMobileLimiter;
+    this.lastMobileGear = car.gear;
+    this.lastMobileLimiter = car.pitLimiterActive;
+    const strength = clamp(settings.ffbStrength, 0, 1);
+    if (strength <= 0.05 || typeof navigator === 'undefined' || typeof navigator.vibrate !== 'function') return;
+    if (now - this.lastMobileVibe < 65) return;
+
+    let pattern: number | number[] | undefined;
+    const hit = car.impact;
+    if (hit && hit !== this.lastMobileImpact && car.time - hit.time < 0.12) {
+      this.lastMobileImpact = hit;
+      const energy = 0.5 * hit.normalImpulseNs * hit.closingSpeedMs;
+      if (energy > 8000) {
+        pattern = Math.round(clamp(16 + Math.sqrt(energy / 12000) * 14, 16, 45) * strength);
+      }
+    }
+    if (!pattern && prevLimiter !== undefined && car.pitLimiterActive !== prevLimiter) {
+      pattern = [10, 28, 10];
+    } else if (!pattern && prevGear !== undefined && prevGear > 0 && car.gear > 0 && car.gear !== prevGear) {
+      pattern = Math.round((car.gear < prevGear ? 18 : 13) * Math.max(0.65, strength));
+    } else if (!pattern) {
+      let kerb = 0;
+      for (let i = 0; i < 4; i++) {
+        const w = car.wheels[i];
+        if (!w.grounded) continue;
+        kerb = Math.max(kerb, (w.kerbImpulse ?? 0) * Math.min(1, w.normalLoadN / 3200));
+      }
+      if (kerb > 0.42) pattern = Math.round(clamp(8 + kerb * 14 * strength, 8, 24));
+    }
+    if (!pattern) return;
+    this.lastMobileVibe = now;
+    try { navigator.vibrate(pattern); } catch { /* Unsupported or blocked by browser gesture policy. */ }
+  }
+
   stopRumble() {
     try { void this.actuator?.reset?.()?.catch(ignore); } catch { /* Disconnected. */ }
     this.actuator = undefined;
     this.landingUntil = -Infinity;
     this.impact = 0;
     this.lastPulse = -Infinity;
+    this.lastMobileVibe = -Infinity;
+    this.lastMobileGear = undefined;
+    this.lastMobileLimiter = undefined;
+    this.lastMobileImpact = undefined;
   }
 
   reset() {
