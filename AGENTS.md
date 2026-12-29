@@ -12,7 +12,8 @@ Avoid running the full 60-file test suite (~6 min) on small or localized updates
 
 - **CSS / UI styling / static assets only:** run `npm run build:fast` (`vite build`) or `npm run build` (incremental `tsc --noEmit && vite build`). Skip `npm test`.
 - **Scoped feature updates (HUD logic, track/forest rendering, studio tools, single physics module):** run `npx vitest run <relevant test files>` (or `npm run test:changed`) and `npm run build`.
-- **Core physics, simulation, or cross-cutting refactors:** run full `npm test` and `npm run build`.
+- **Core physics, simulation, or cross-cutting refactors:** run `npm test` (fast unit suite) and `npm run build`.
+- **Circuit geometry, woodland, or studio releases:** also run `npm run test:audit` (heavy 30-circuit / multi-circuit suites) or `npm run test:all` (both fast + audit suites).
 
 ## Releases
 

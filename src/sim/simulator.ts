@@ -1,3 +1,5 @@
+import { loadForestAtlas } from '../track/forestCards';
+import { propGroundHeight } from '../studio/placement';
 import { PitPilot, PitBroadcast } from './pitPilot';
 import { interpolatePose } from './renderPose';
 import { loadSurfaces } from '../graphics/realSurfaces';
@@ -776,7 +778,7 @@ export class Simulator {
     const [cover, landscape, forestAtlas] = await Promise.all([
       loadGroundCoverTexture(),
       mappedLandscape ? loadSpaLandscape(circuit.landscape, regionalGroves) : undefined,
-      planting || mappedLandscape ? import('../track/forestCards').then(m => m.loadForestAtlas(circuit.landscape?.id,planting?.style)) : undefined,
+      planting || mappedLandscape ? loadForestAtlas(circuit.landscape?.id, planting?.style) : undefined,
       this.renderer.prepareTrackAtmosphere(),
       loadSurfaces(),
       (circuit.landscape || circuit.club) && prepareVenueModels(circuit.landscape?.id ?? circuit.id),
@@ -798,7 +800,6 @@ export class Simulator {
     let updateSectors;
     try {
       if (models && studioAssets && studio) {
-        const { propGroundHeight } = await import('../studio/placement');
         const props = studioProps.filter(prop => !scene.scenery.blocked.has(`prop:${prop.id}`));
         await studioAssets.addStudioScenery(scene.tracksideGroup, props, models,
           prop => propGroundHeight(this.track, scene.terrainHeight, prop.x, prop.z), (x,z)=>propGroundHeight(this.track,scene.terrainHeight,x,z));
