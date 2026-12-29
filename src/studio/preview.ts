@@ -915,7 +915,7 @@ export class StudioPreview {
       if (project.forest && atlas) {
         this.trees = forestSites(track,project.forest,project.props);
         this.forest = buildForest(this.trees, atlas, {
-          heightAt: this.terrain.heightAt,
+          heightAt: this.terrain.heightAt, track,
           canopyBlocked: (x, z, r) => Boolean(treeClearance(x, z, r, layout.buildings)),
         });
         this.environment.add(this.forest.group);

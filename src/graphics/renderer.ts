@@ -564,8 +564,8 @@ export class SimRenderer {
     this.hemiLight.intensity = 0;
     this.sunLight.color.setHex(golden ? GOLDEN_SUN_COLOR : VALLEY_SUN_COLOR).lerp(OVERCAST_SUN, cloud);
     this.sunLight.intensity = THREE.MathUtils.lerp(golden ? 4.95 : 3.45, 1.55, cloud);
-    this.foliageLight.setRGB(golden ? 1.18 : 0.88, golden ? 0.84 : 0.92, golden ? 0.62 : 0.96)
-      .lerp(OVERCAST_SKY, cloud * 0.58);
+    this.foliageLight.setRGB(golden ? 1.24 : 1.04, golden ? 0.98 : 1.12, golden ? 0.66 : 0.94)
+      .lerp(OVERCAST_SKY, cloud * 0.52);
     this.scene.environment = this.trackEnvironment(golden ? 'golden' : 'day');
     this.scene.environmentIntensity = golden
       ? this.reflectionIntensity() * THREE.MathUtils.lerp(1.04, 0.86, cloud)

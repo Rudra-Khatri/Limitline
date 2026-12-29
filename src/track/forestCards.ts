@@ -82,16 +82,24 @@ export function forestCardGeometry(detail: 0 | 1 | 2, seed = 77): THREE.BufferGe
   return geometry;
 }
 
+// Exact normalized WebGL V ranges (0=bottom, 1=top) for the pre-baked dense panorama
+// strips inside each 1254x1254 regional tree sheet (1px inset prevents bleed).
+export const PANORAMA_BANDS: Readonly<Record<string, readonly [readonly [number, number], readonly [number, number]]>> = {
+  'red-bull-ring': [[1 - 980 / 1254, 1 - 731 / 1254], [1 - 1233 / 1254, 1 - 998 / 1254]],
+  'albert-park': [[1 - 935 / 1254, 1 - 644 / 1254], [1 - 1235 / 1254, 1 - 972 / 1254]],
+  'buddh': [[1 - 917 / 1254, 1 - 660 / 1254], [1 - 1229 / 1254, 1 - 952 / 1254]],
+};
+
 export function forestCardMaterials(map: THREE.Texture) {
   const sheet = sheets[map.userData.region];
   const rects = sheet?.trees.map(([l,t,r,b]) => new THREE.Vector4(
     (l+1)/1254, 1-(b-1)/1254, (r-l-2)/1254, (b-t-2)/1254));
-  const parameters = { map, alphaTest: 0.43, side: THREE.DoubleSide };
+  const parameters = { map, alphaTest: 0.29, side: THREE.DoubleSide };
   const material = new THREE.MeshBasicMaterial(parameters);
-  const depth = new THREE.MeshDepthMaterial({ ...parameters, depthPacking: THREE.RGBADepthPacking });
+  const depth = new THREE.MeshDepthMaterial({ ...parameters, alphaTest: 0.36, depthPacking: THREE.RGBADepthPacking });
 
   const eye = new THREE.Vector3();
-  const ranges = new THREE.Vector3(137,245,1900);
+  const ranges = new THREE.Vector3(152,420,2400);
   const useCards = (shader: THREE.WebGLProgramParametersWithUniforms, color: boolean) => {
     shader.uniforms.treeEye = {value:eye};
     shader.uniforms.treeRanges = {value:ranges};
@@ -134,7 +142,8 @@ export function forestCardMaterials(map: THREE.Texture) {
         ${rects ? `
           int variant = int(mod(species,2.0)*4.0 + mod(floor(min(instanceColor.z,0.999)*4.0)+max(0.0,treeLayer-3.0),4.0));
           vec4 rect = treeRects[variant];
-          crownScale.x = clamp(rect.z/rect.w,0.45,1.0);
+          // Give tall conifers fuller natural silhouette width instead of skinny toothpicks.
+          crownScale.x = clamp((rect.z/rect.w)*1.45,0.78,1.32);
           vMapUv = rect.xy + rect.zw * treeUv;
         ` : 'vMapUv = (tile + treeUv) * 0.5;'}`);
     shader.vertexShader = shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
@@ -142,18 +151,18 @@ export function forestCardMaterials(map: THREE.Texture) {
         if (conifer) transformed = firPosition;
         float yaw = instanceColor.z*4.0*transformed.y;
         transformed.xz = mat2(cos(yaw),sin(yaw),-sin(yaw),cos(yaw))*transformed.xz;
-        transformed.xz *= 0.79+fract(instanceColor.z*9.7)*0.28;
-        transformed.y *= 1.06;
+        transformed.xz *= 0.94+fract(instanceColor.z*9.7)*0.34;
+        transformed.y *= 1.08;
       }
       if (treeLayer > 0.5 && treeLayer < 1.5) {
         float yaw = (instanceColor.z-0.5)*1.3;
         transformed.xz = mat2(cos(yaw),sin(yaw),-sin(yaw),cos(yaw))*transformed.xz;
       }
       if (treeLayer < 1.5) {
-        transformed.xz *= crownScale.x * mix(0.76,1.04,fract(instanceColor.z*7.1));
+        transformed.xz *= crownScale.x * mix(0.96,1.30,fract(instanceColor.z*7.1));
       }
       transformed.x += transformed.y * (instanceColor.z-0.5)*0.055;
-      transformed *= vec3(1.07,1.18,1.07);
+      transformed *= vec3(1.24,1.18,1.24);
     `).replace('#include <project_vertex>', `#include <project_vertex>
       if (treeCoverage.y <= treeCoverage.x) gl_Position = vec4(2.,2.,2.,1.);
     `);
@@ -165,8 +174,9 @@ export function forestCardMaterials(map: THREE.Texture) {
       // share an azimuth, so the bright side stays fixed as the camera turns.
       shader.vertexShader = shader.vertexShader.replace('#include <color_vertex>', `
         vec3 branch = mat3(instanceMatrix) * vec3(position.x, 0.0, position.z);
-        float facing = clamp(dot(branch.xz, vec2(-0.81, 0.59)) * 0.035, -0.23, 0.23);
-        float light = instanceColor.y * (0.56 + 0.68 * uv.y + facing) * (1.0 - 0.20 * min(treeLayer,1.0));
+        float facing = clamp(dot(branch.xz, vec2(-0.81, 0.59)) * 0.036, -0.22, 0.24);
+        float crownLift = smoothstep(0.0, 0.94, uv.y);
+        float light = instanceColor.y * (0.48 + 0.74 * crownLift + facing) * (1.0 - 0.14 * min(treeLayer,1.0));
         if (treeLayer > 1.5) {
           vec3 local = conifer ? firPosition : position;
           float yaw = instanceColor.z*4.0*local.y;
@@ -174,12 +184,18 @@ export function forestCardMaterials(map: THREE.Texture) {
           vec3 outward = normalize(mat3(instanceMatrix)*vec3(side.x,0.04+local.y*0.12,side.y));
           float sun = max(dot(outward,vec3(-0.68,0.54,0.49)),0.0);
           float sky = smoothstep(0.0,1.0,local.y);
-          light = instanceColor.y * (0.29+0.57*sky+0.66*sun) * (0.71+0.39*uv.y);
-          if (treeLayer < 2.5) light *= 0.58 + 0.25*cos(uv.x*6.28);
+          light = instanceColor.y * (0.32+0.56*sky+0.68*sun) * (0.72+0.42*uv.y);
+          if (treeLayer < 2.5) light *= 0.62 + 0.24*cos(uv.x*6.28);
         }
-        vec3 leaves = mix(vec3(0.72,0.88,1.04),vec3(1.19,1.04,0.73),instanceColor.z);
+        // GT7 Red Bull Ring vibrant foliage palette: deep emerald pine -> lush mid-green -> sunlit olive-gold.
+        vec3 coolPine = vec3(0.76, 0.98, 0.78);
+        vec3 lushMid = vec3(0.98, 1.15, 0.84);
+        vec3 sunLeaf = vec3(1.22, 1.18, 0.74);
+        vec3 leaves = instanceColor.z < 0.5
+          ? mix(coolPine, lushMid, instanceColor.z * 2.0)
+          : mix(lushMid, sunLeaf, (instanceColor.z - 0.5) * 2.0);
         if (instanceColor.x > 3.5) {
-          vec3 autumn = mix(vec3(1.8, 0.84, 0.49), vec3(2.11, 1.03, 0.52), instanceColor.z);
+          vec3 autumn = mix(vec3(1.85, 0.88, 0.48), vec3(2.14, 1.06, 0.50), instanceColor.z);
           leaves = mix(vec3(1.0), autumn, uv.y);
         }
         vColor = leaves * light;
@@ -209,11 +225,87 @@ export function forestCardMaterials(map: THREE.Texture) {
           foliage.a *= 1.0 - smoothstep(0.7,1.0,shape);
         }
         else if (vTreeMask.y > 0.5) foliage.a *= smoothstep(0.33, 0.49, vTreeMask.x);
-        ${color ? 'foliage.g = min(foliage.g, max(foliage.r * 1.65, foliage.b * 2.6) + 0.035);' : ''}
+        ${color ? 'foliage.g = min(foliage.g, max(foliage.r * 2.15, foliage.b * 3.1) + 0.055);' : ''}
         diffuseColor *= foliage;`);
   };
   prepareFoliage(material, depth, (shader, shadow) => useCards(shader, !shadow));
   material.customProgramCacheKey = () => 'forest-cards-color-' + Boolean(rects);
   depth.customProgramCacheKey = () => 'forest-cards-depth-' + Boolean(rects);
   return { material, depth, eye, ranges };
+}
+
+/**
+ * Single-draw-call dense panoramic canopy wall material reusing the track's existing tree atlas.
+ * Regional sheets sample their pre-baked full-width forest wall strips; the ardennes sheet
+ * composites staggered overlapping crowns directly in the fragment shader with zero extra textures.
+ */
+export function forestCanopyWallMaterial(map: THREE.Texture, foliageLight?: THREE.Color): THREE.MeshBasicMaterial {
+  const region = map.userData.region as string | undefined;
+  const bands = region ? PANORAMA_BANDS[region] : undefined;
+  const material = new THREE.MeshBasicMaterial({
+    map,
+    alphaTest: 0.30,
+    side: THREE.DoubleSide,
+    vertexColors: true,
+    depthWrite: true,
+    transparent: false,
+  });
+  if (foliageLight) material.color = foliageLight;
+  material.onBeforeCompile = (shader) => {
+    if (bands) {
+      shader.uniforms.wallBandA = { value: new THREE.Vector2(bands[0][0], bands[0][1]) };
+      shader.uniforms.wallBandB = { value: new THREE.Vector2(bands[1][0], bands[1][1]) };
+    }
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>
+        attribute float wallEdge;
+        attribute float wallLayer;
+        varying float vWallEdge;
+        varying float vWallLayer;
+        varying vec2 vWallUv;`)
+      .replace('#include <uv_vertex>', `#include <uv_vertex>
+        vWallEdge = wallEdge;
+        vWallLayer = wallLayer;
+        vWallUv = uv;`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>
+        ${bands ? 'uniform vec2 wallBandA; uniform vec2 wallBandB;' : ''}
+        varying float vWallEdge;
+        varying float vWallLayer;
+        varying vec2 vWallUv;`)
+      .replace('#include <map_fragment>', `
+        vec4 wallSample;
+        ${bands ? `
+          vec2 band = vWallLayer < 0.5 ? wallBandB : wallBandA;
+          // Continuous ping-pong mirror wrap avoids any fract() mipmap seam spike.
+          float tileU = abs(fract(vWallUv.x * 0.5) * 2.0 - 1.0);
+          vec2 sUv = vec2(mix(0.004, 0.996, tileU), mix(band.x, band.y, clamp(vWallUv.y, 0.0, 1.0)));
+          wallSample = texture2D(map, sUv, -0.35);
+          // Fill lower understory skirt solidly so tree walls never float on bare grass.
+          if (vWallUv.y < 0.22) wallSample.a = max(wallSample.a, smoothstep(0.22, 0.05, vWallUv.y));
+        ` : `
+          // Composite two staggered overlapping trees from the 2x2 ardennes sheet for a seamless wall.
+          float uA = abs(fract(vWallUv.x * 0.95) * 2.0 - 1.0);
+          float uB = abs(fract((vWallUv.x + 0.27) * 0.95) * 2.0 - 1.0);
+          float rowA = mod(floor(vWallUv.x * 0.95) + vWallLayer, 4.0);
+          float rowB = mod(floor((vWallUv.x + 0.27) * 0.95) + 2.0 + vWallLayer, 4.0);
+          vec2 tA = (vec2(mod(rowA, 2.0), 1.0 - floor(rowA * 0.5)) + vec2(mix(0.03, 0.97, uA), mix(0.10, 0.98, clamp(vWallUv.y * 1.08, 0.0, 1.0)))) * 0.5;
+          vec2 tB = (vec2(mod(rowB, 2.0), 1.0 - floor(rowB * 0.5)) + vec2(mix(0.03, 0.97, uB), mix(0.18, 0.98, clamp(vWallUv.y * 1.18, 0.0, 1.0)))) * 0.5;
+          vec4 cA = texture2D(map, tA, -0.3);
+          vec4 cB = texture2D(map, tB, -0.3);
+          wallSample = cA.a >= cB.a ? cA : cB;
+          wallSample.a = max(cA.a, cB.a);
+          if (vWallUv.y < 0.25) {
+            wallSample.rgb = mix(vec3(0.09, 0.17, 0.08), wallSample.rgb, smoothstep(0.0, 0.25, vWallUv.y));
+            wallSample.a = max(wallSample.a, smoothstep(0.25, 0.06, vWallUv.y));
+          }
+        `}
+        wallSample.a *= smoothstep(0.0, 0.08 + vWallUv.y * 0.16, vWallEdge);
+        // Subtle lush chlorophyll vibrance lift matching the hero instanced trees.
+        wallSample.g = min(wallSample.g * 1.06, max(wallSample.r * 2.15, wallSample.b * 3.1) + 0.055);
+        diffuseColor *= wallSample;`)
+      .replace('#include <opaque_fragment>', '#include <opaque_fragment>\n gl_FragColor.a = 2.0;');
+  };
+  material.customProgramCacheKey = () => 'forest-canopy-wall-' + Boolean(bands);
+  return material;
 }

@@ -183,7 +183,7 @@ export function buildSpaScene(track: TrackSpline, cover: THREE.Texture, landscap
   const sites = planting && forestAtlas ? forestSites(track, planting, studio?.props) : landscape?.trees;
   const forest = sites?.length && forestAtlas ? buildForest(sites, forestAtlas, {
     mapped: !planting, edits: planting ? undefined : studio?.venueScenery,
-    heightAt: terrain.heightAt, isOccupied: occupied, foliageLight,
+    heightAt: terrain.heightAt, isOccupied: occupied, foliageLight, track,
     canopyBlocked: (x, z, r) => Boolean(treeClearance(x, z, r, scenery.buildings, planting ? undefined : track)),
   }) : undefined;
   if (forest) root.add(forest.group);
