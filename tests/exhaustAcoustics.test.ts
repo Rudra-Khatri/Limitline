@@ -25,6 +25,21 @@ describe('exhaust acoustics', () => {
     expect(v8.subGain).toBeGreaterThan(flat6.subGain);
     expect(v10.cylinders).toBe(10);
     expect(v12.cylinders).toBe(12);
+
+    const cars = [ARDEN_GT_SPEC, GT_R_SPEC, VELOCE_GT_SPEC, ...GT_ROSTER.map(([s]) => s)];
+    const profiles = new Set<string>();
+    for (const car of cars) {
+      const p = engineAcousticProfile(car);
+      profiles.add(`${p.cylinders}:${p.pitchScale}:${p.chestHz}:${p.barkHz}:${p.hasTurbo}:${p.turboLevel}`);
+    }
+    expect(profiles.size).toBe(cars.length);
+
+    const byId = (id: string) => engineAcousticProfile(GT_ROSTER.find(([s]) => s.id === id)![0]);
+    expect(byId('corvette-c8r-gt3').barkHz).toBeGreaterThan(byId('mercedes-amg-gt3').barkHz);
+    expect(byId('mercedes-amg-gt3').subGain).toBeGreaterThan(byId('bmw-z4-gt3').subGain);
+    expect(byId('lamborghini-huracan-gt3').barkHz).toBeGreaterThan(byId('audi-r8-lms-evo').barkHz);
+    expect(byId('porsche-992-gt3-r').barkHz).toBeGreaterThan(byId('porsche-911-gt3-rs').barkHz);
+    expect(byId('subaru-brz-gt300')).toMatchObject({ cylinders: 4, hasTurbo: true });
   });
 
   it('triggers an explosive downshift boom and opens tone without muffling when shifting down off-throttle', () => {

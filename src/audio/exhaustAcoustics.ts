@@ -79,7 +79,116 @@ export function createExhaustVoiceState(): ExhaustVoiceState {
   };
 }
 
+const CAR_ACOUSTIC_PROFILES: Partial<Record<string, EngineAcousticProfile>> = {
+  // Naturally aspirated V12
+  'ferrari-812-superfast': {
+    cylinders: 12, pitchScale: 1.15, subGain: 0.52, growlGain: 0.40,
+    chestHz: 260, barkHz: 2450, hasTurbo: false, turboLevel: 0,
+    gearWhineLevel: 0.44, crackleRate: 1.14, boomPitch: 1.08, boomWeight: 1.08,
+  },
+  // Naturally aspirated V10
+  'lamborghini-huracan-gt3': {
+    cylinders: 10, pitchScale: 1.10, subGain: 0.56, growlGain: 0.43,
+    chestHz: 242, barkHz: 2240, hasTurbo: false, turboLevel: 0,
+    gearWhineLevel: 0.64, crackleRate: 1.32, boomPitch: 1.04, boomWeight: 1.16,
+  },
+  'audi-r8-lms-evo': {
+    cylinders: 10, pitchScale: 1.06, subGain: 0.60, growlGain: 0.45,
+    chestHz: 222, barkHz: 1960, hasTurbo: false, turboLevel: 0,
+    gearWhineLevel: 0.58, crackleRate: 1.18, boomPitch: 0.99, boomWeight: 1.18,
+  },
+  // Naturally aspirated flat-six
+  'porsche-992-gt3-r': {
+    cylinders: 6, pitchScale: 1.08, subGain: 0.50, growlGain: 0.37,
+    chestHz: 242, barkHz: 2380, hasTurbo: false, turboLevel: 0,
+    gearWhineLevel: 0.72, crackleRate: 1.30, boomPitch: 1.04, boomWeight: 1.06,
+  },
+  'porsche-911-gt3-rs': {
+    cylinders: 6, pitchScale: 1.05, subGain: 0.53, growlGain: 0.38,
+    chestHz: 226, barkHz: 2020, hasTurbo: false, turboLevel: 0,
+    gearWhineLevel: 0.52, crackleRate: 1.22, boomPitch: 1.00, boomWeight: 1.08,
+  },
+  'veloce-gt': {
+    cylinders: 6, pitchScale: 1.04, subGain: 0.54, growlGain: 0.38,
+    chestHz: 225, barkHz: 1950, hasTurbo: false, turboLevel: 0,
+    gearWhineLevel: 0.58, crackleRate: 1.18, boomPitch: 1.00, boomWeight: 1.08,
+  },
+  // Flat-plane naturally aspirated V8
+  'corvette-c8r-gt3': {
+    cylinders: 8, pitchScale: 1.02, subGain: 0.60, growlGain: 0.50,
+    chestHz: 215, barkHz: 2180, hasTurbo: false, turboLevel: 0,
+    gearWhineLevel: 0.58, crackleRate: 1.38, boomPitch: 0.96, boomWeight: 1.22,
+  },
+  // Cross-plane naturally aspirated V8s
+  'mercedes-amg-gt3': {
+    cylinders: 8, pitchScale: 0.81, subGain: 0.92, growlGain: 0.54,
+    chestHz: 142, barkHz: 1260, hasTurbo: false, turboLevel: 0,
+    gearWhineLevel: 0.46, crackleRate: 1.42, boomPitch: 0.74, boomWeight: 1.48,
+  },
+  'ford-mustang-gt3': {
+    cylinders: 8, pitchScale: 0.85, subGain: 0.84, growlGain: 0.52,
+    chestHz: 158, barkHz: 1520, hasTurbo: false, turboLevel: 0,
+    gearWhineLevel: 0.50, crackleRate: 1.35, boomPitch: 0.79, boomWeight: 1.38,
+  },
+  'lexus-rc-f-gt3': {
+    cylinders: 8, pitchScale: 0.89, subGain: 0.79, growlGain: 0.48,
+    chestHz: 174, barkHz: 1590, hasTurbo: false, turboLevel: 0,
+    gearWhineLevel: 0.52, crackleRate: 1.24, boomPitch: 0.84, boomWeight: 1.30,
+  },
+  'bmw-z4-gt3': {
+    cylinders: 8, pitchScale: 0.96, subGain: 0.68, growlGain: 0.46,
+    chestHz: 198, barkHz: 1890, hasTurbo: false, turboLevel: 0,
+    gearWhineLevel: 0.60, crackleRate: 1.34, boomPitch: 0.91, boomWeight: 1.20,
+  },
+  'arden-gt': {
+    cylinders: 8, pitchScale: 0.87, subGain: 0.82, growlGain: 0.48,
+    chestHz: 165, barkHz: 1450, hasTurbo: false, turboLevel: 0,
+    gearWhineLevel: 0.50, crackleRate: 1.28, boomPitch: 0.82, boomWeight: 1.35,
+  },
+  // Twin-turbo inline-6 & V6
+  'bmw-m4-gt3-evo': {
+    cylinders: 6, pitchScale: 0.99, subGain: 0.68, growlGain: 0.42,
+    chestHz: 198, barkHz: 1760, hasTurbo: true, turboLevel: 0.76,
+    gearWhineLevel: 0.56, crackleRate: 1.38, boomPitch: 0.92, boomWeight: 1.24,
+  },
+  'ferrari-296-gt3': {
+    cylinders: 6, pitchScale: 1.05, subGain: 0.62, growlGain: 0.40,
+    chestHz: 218, barkHz: 1980, hasTurbo: true, turboLevel: 0.68,
+    gearWhineLevel: 0.58, crackleRate: 1.30, boomPitch: 0.96, boomWeight: 1.18,
+  },
+  'gt-r': {
+    cylinders: 6, pitchScale: 0.94, subGain: 0.76, growlGain: 0.46,
+    chestHz: 176, barkHz: 1580, hasTurbo: true, turboLevel: 0.80,
+    gearWhineLevel: 0.52, crackleRate: 1.36, boomPitch: 0.86, boomWeight: 1.30,
+  },
+  // Twin-turbo V8s (flat-plane & cross-plane)
+  'mclaren-720s-gt3': {
+    cylinders: 8, pitchScale: 0.97, subGain: 0.66, growlGain: 0.44,
+    chestHz: 192, barkHz: 1820, hasTurbo: true, turboLevel: 0.72,
+    gearWhineLevel: 0.54, crackleRate: 1.34, boomPitch: 0.90, boomWeight: 1.24,
+  },
+  'ferrari-488-gt3': {
+    cylinders: 8, pitchScale: 1.01, subGain: 0.62, growlGain: 0.43,
+    chestHz: 208, barkHz: 1940, hasTurbo: true, turboLevel: 0.66,
+    gearWhineLevel: 0.56, crackleRate: 1.28, boomPitch: 0.94, boomWeight: 1.20,
+  },
+  'bentley-continental-gt3': {
+    cylinders: 8, pitchScale: 0.84, subGain: 0.88, growlGain: 0.50,
+    chestHz: 152, barkHz: 1320, hasTurbo: true, turboLevel: 0.58,
+    gearWhineLevel: 0.44, crackleRate: 1.40, boomPitch: 0.78, boomWeight: 1.40,
+  },
+  // Turbo flat-four boxer
+  'subaru-brz-gt300': {
+    cylinders: 4, pitchScale: 0.88, subGain: 0.82, growlGain: 0.50,
+    chestHz: 162, barkHz: 1540, hasTurbo: true, turboLevel: 0.86,
+    gearWhineLevel: 0.55, crackleRate: 1.48, boomPitch: 0.86, boomWeight: 1.32,
+  },
+};
+
 export function engineAcousticProfile(spec: VehiclePhysicalSpec): EngineAcousticProfile {
+  const exact = CAR_ACOUSTIC_PROFILES[spec.id];
+  if (exact) return exact;
+
   const label = spec.engineLabel.toLowerCase();
   const hasTurbo = spec.engineFamily === 'gt-r' || spec.id === 'gt-r' || label.includes('turbo');
 

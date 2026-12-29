@@ -78,10 +78,11 @@ export class GT3AudioEngine {
       else if (i === lower) weight = Math.cos(blend) * throttle;
       else if (i === lower + 1) weight = Math.sin(blend) * throttle;
       coverage += weight * weight;
-      mix(loop, clamp(rpm * pitch / REFERENCE[i], .2, 3), weight * level * .86, now);
+      mix(loop, clamp(rpm * pitch / REFERENCE[i], .2, 3), weight * level * .42, now);
     }
-    // Preserve the individual car's cylinder count and intake, filling any missing band.
-    return Math.sqrt(Math.max(.12, 1 - .88 * coverage));
+    // Keep each car's cylinder count, firing order, and airbox clearly in front;
+    // the shared GT3 recording supplies natural exhaust grain underneath.
+    return Math.sqrt(Math.max(.56, 1 - .44 * coverage));
   }
 
   transmission(speed: number, load: number, pitch: number, volume: number, now: number): void {
