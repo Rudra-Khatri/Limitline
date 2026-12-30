@@ -2,6 +2,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { branchTree } from './branchTree';
 import { atlases as sheets } from './treeAtlas';
 import { prepareFoliage } from './foliageShader';
+import { aerialPerspective } from '../graphics/atmosphere';
 import * as THREE from 'three';
 
 const atlases = new Map<string, Promise<THREE.Texture>>();
@@ -67,11 +68,14 @@ export function forestCardGeometry(detail: 0 | 1 | 2, seed = 77): THREE.BufferGe
   };
 
   // The two far planes stay in exactly the same place as detail fades.
-  addCard(0,0,1.05,1.10);
-  addCard(Math.PI/2,0,1.05,1.10);
+  addCard(0,0,1.08,1.12);
+  addCard(Math.PI/2,0,1.08,1.12);
   if (detail > 0) {
-    addCard(Math.PI/4,1,0.96,1.06);
-    addCard(-Math.PI/4,1,0.83,1.03,0.02,0.12,-0.14);
+    addCard(Math.PI/4,1,1.02,1.09);
+    addCard(-Math.PI/4,1,0.92,1.06,0.02,0.12,-0.14);
+    // Softly pitched upper umbrella boughs close hollow cross-card slots from chase/elevated views.
+    addCard(Math.PI/6,1,0.90,0.72,0.40,0.06,0.56);
+    addCard(-Math.PI/3,1,0.88,0.68,0.52,-0.06,-0.52);
   }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
@@ -105,6 +109,7 @@ export function forestCardMaterials(map: THREE.Texture) {
     shader.uniforms.treeEye = {value:eye};
     shader.uniforms.treeRanges = {value:ranges};
     shader.uniforms.treeWindTime = windTime;
+    shader.uniforms.treeSunDir = aerialPerspective.uSunDir;
     if (rects) {
       shader.uniforms.treeRects = {value:rects};
       shader.uniforms.regionalPine = {value:map.userData.region === 'red-bull-ring'};
@@ -112,7 +117,7 @@ export function forestCardMaterials(map: THREE.Texture) {
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>
         ${rects ? 'uniform vec4 treeRects[8]; uniform bool regionalPine;' : ''}
-        uniform vec3 treeEye, treeRanges;
+        uniform vec3 treeEye, treeRanges, treeSunDir;
         uniform float treeWindTime;
         varying vec2 treeCoverage;
         attribute float treeLayer;
@@ -154,23 +159,25 @@ export function forestCardMaterials(map: THREE.Texture) {
         if (conifer) transformed = firPosition;
         float yaw = instanceColor.z*4.0*transformed.y;
         transformed.xz = mat2(cos(yaw),sin(yaw),-sin(yaw),cos(yaw))*transformed.xz;
-        transformed.xz *= 0.94+fract(instanceColor.z*9.7)*0.34;
-        transformed.y *= 1.08;
+        transformed.xz *= 1.00+fract(instanceColor.z*9.7)*0.36;
+        transformed.y *= 1.12;
       }
       if (treeLayer > 0.5 && treeLayer < 1.5) {
         float yaw = (instanceColor.z-0.5)*1.3;
         transformed.xz = mat2(cos(yaw),sin(yaw),-sin(yaw),cos(yaw))*transformed.xz;
       }
       if (treeLayer < 1.5) {
-        transformed.xz *= crownScale.x * mix(0.96,1.30,fract(instanceColor.z*7.1));
+        transformed.xz *= crownScale.x * mix(1.02,1.36,fract(instanceColor.z*7.1));
       }
       transformed.x += transformed.y * (instanceColor.z-0.5)*0.055;
       // Gentle calm breeze sway anchored firmly at the roots (both color & shadow passes stay synced).
       float swayFlex = smoothstep(0.08, 0.96, uv.y);
       float swayPhase = treeWindTime * 1.15 + dot(instanceMatrix[3].xz, vec2(0.073, 0.091)) + instanceColor.z * 6.2831;
-      transformed.x += (sin(swayPhase) + 0.42 * sin(swayPhase * 2.13 + 1.4)) * swayFlex * 0.026;
-      transformed.z += cos(swayPhase * 0.87 + 2.1) * swayFlex * 0.018;
-      transformed *= vec3(1.24,1.18,1.24);
+      transformed.x += (sin(swayPhase) + 0.42 * sin(swayPhase * 2.13 + 1.4)) * swayFlex * 0.032;
+      transformed.z += cos(swayPhase * 0.87 + 2.1) * swayFlex * 0.022;
+      // Monumental GT7 alpine forest scale with power-biased hero giant variation (zero extra instances).
+      float giantBoost = 0.92 + 0.42 * pow(max(fract(instanceColor.z * 13.37), 0.001), 1.6);
+      transformed *= vec3(1.36, 1.48 * giantBoost, 1.36);
     `).replace('#include <project_vertex>', `#include <project_vertex>
       if (treeCoverage.y <= treeCoverage.x) gl_Position = vec4(2.,2.,2.,1.);
     `);
@@ -178,30 +185,39 @@ export function forestCardMaterials(map: THREE.Texture) {
       // Identify only depth-tested, alpha-cutout leaves in the HDR scene.
       shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>',
         '#include <opaque_fragment>\n gl_FragColor.a = 2.0;');
-      // Interpolate canopy lighting from the card corners. Both sun positions
-      // share an azimuth, so the bright side stays fixed as the camera turns.
+      // Volumetric crown shading: deep shadowed forest core, sunlit directional crown rim
+      // synced to scene sun, and cool sky-bounce fill in shadows.
       shader.vertexShader = shader.vertexShader.replace('#include <color_vertex>', `
+        vec3 sunDir = normalize(treeSunDir);
         vec3 branch = mat3(instanceMatrix) * vec3(position.x, 0.0, position.z);
-        float facing = clamp(dot(branch.xz, vec2(-0.81, 0.59)) * 0.036, -0.22, 0.24);
-        float crownLift = smoothstep(0.0, 0.94, uv.y);
-        float light = instanceColor.y * (0.48 + 0.74 * crownLift + facing) * (1.0 - 0.14 * min(treeLayer,1.0));
+        float branchLen = length(branch.xz);
+        float radialAo = mix(0.70, 1.08, smoothstep(0.05, 0.55, length(position.xz)));
+        float facing = branchLen > 0.001 ? clamp(dot(branch.xz / branchLen, sunDir.xz) * 0.34, -0.26, 0.32) : 0.0;
+        float crownLift = smoothstep(0.0, 0.95, uv.y);
+        float coreShadow = mix(0.36, 1.0, smoothstep(0.0, 0.62, crownLift));
+        float light = instanceColor.y * (coreShadow * (0.62 + 0.66 * crownLift) + facing * (0.45 + 0.55 * crownLift)) * radialAo * (1.0 - 0.08 * min(treeLayer,1.0));
         if (treeLayer > 1.5) {
           vec3 local = conifer ? firPosition : position;
           float yaw = instanceColor.z*4.0*local.y;
           vec2 side = mat2(cos(yaw),sin(yaw),-sin(yaw),cos(yaw))*local.xz;
-          vec3 outward = normalize(mat3(instanceMatrix)*vec3(side.x,0.04+local.y*0.12,side.y));
-          float sun = max(dot(outward,vec3(-0.68,0.54,0.49)),0.0);
-          float sky = smoothstep(0.0,1.0,local.y);
-          light = instanceColor.y * (0.32+0.56*sky+0.68*sun) * (0.72+0.42*uv.y);
-          if (treeLayer < 2.5) light *= 0.62 + 0.24*cos(uv.x*6.28);
+          vec3 outward = normalize(mat3(instanceMatrix)*vec3(side.x,0.12+local.y*0.24,side.y));
+          float sun = max(dot(outward, sunDir), 0.0);
+          float wrapSun = max(0.0, dot(outward, sunDir) * 0.5 + 0.5);
+          float sky = smoothstep(0.0, 1.0, local.y);
+          light = instanceColor.y * (0.28 + 0.58 * sky + 0.72 * sun + 0.16 * wrapSun) * (0.68 + 0.44 * uv.y);
+          if (treeLayer < 2.5) light *= 0.58 + 0.24*cos(uv.x*6.28);
         }
-        // GT7 Red Bull Ring vibrant foliage palette: deep emerald pine -> lush mid-green -> sunlit olive-gold.
-        vec3 coolPine = vec3(0.76, 0.98, 0.78);
-        vec3 lushMid = vec3(0.98, 1.15, 0.84);
-        vec3 sunLeaf = vec3(1.22, 1.18, 0.74);
+        // GT7 Red Bull Ring vibrant foliage palette: cool emerald shadows -> lush mid-green -> warm sunlit crowns.
+        vec3 coolPine = vec3(0.72, 0.96, 0.80);
+        vec3 lushMid = vec3(0.98, 1.16, 0.84);
+        vec3 sunLeaf = vec3(1.26, 1.20, 0.74);
         vec3 leaves = instanceColor.z < 0.5
           ? mix(coolPine, lushMid, instanceColor.z * 2.0)
           : mix(lushMid, sunLeaf, (instanceColor.z - 0.5) * 2.0);
+        // Subtle cool azure sky bounce inside shadowed lower branches vs warm golden crown tips.
+        vec3 skyShadow = vec3(0.78, 0.90, 1.08);
+        vec3 sunTop = vec3(1.10, 1.06, 0.90);
+        leaves *= mix(skyShadow, sunTop, smoothstep(0.18, 0.88, crownLift + max(0.0, facing) * 0.55));
         if (instanceColor.x > 3.5) {
           vec3 autumn = mix(vec3(1.85, 0.88, 0.48), vec3(2.14, 1.06, 0.50), instanceColor.z);
           leaves = mix(vec3(1.0), autumn, uv.y);
@@ -312,8 +328,10 @@ export function forestShrubMaterial(map: THREE.Texture, foliageLight?: THREE.Col
         transformed.x += sin(bPhase) * bFlex * 0.032;
         transformed.z += cos(bPhase * 0.9 + 1.2) * bFlex * 0.022;`)
       .replace('#include <color_vertex>', `
-        float shade = instanceColor.y * (0.36 + 0.72 * smoothstep(0.0, 0.92, uv.y));
-        vec3 sTint = mix(vec3(0.74, 0.98, 0.72), vec3(1.16, 1.15, 0.72), instanceColor.z);
+        float bLift = smoothstep(0.0, 0.92, uv.y);
+        float shade = instanceColor.y * (0.28 + 0.80 * bLift);
+        vec3 sTint = mix(vec3(0.68, 0.94, 0.78), vec3(1.20, 1.16, 0.72), instanceColor.z);
+        sTint *= mix(vec3(0.80, 0.92, 1.06), vec3(1.08, 1.05, 0.90), bLift);
         vColor = sTint * shade;`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <map_fragment>', `
@@ -409,6 +427,9 @@ export function forestCanopyWallMaterial(map: THREE.Texture, foliageLight?: THRE
         wallSample.a *= smoothstep(0.0, 0.22 + vWallUv.y * 0.18, vWallEdge);
         // Subtle lush emerald vibrance matching the real 3D trees in front.
         wallSample.g = min(wallSample.g * 1.05, max(wallSample.r * 2.1, wallSample.b * 3.0) + 0.05);
+        // Gentle cool alpine haze fade separates deep mountain canopy ridges by depth.
+        float alpineHaze = smoothstep(220.0, 1150.0, wallDist) * (0.34 + 0.14 * vWallLayer);
+        wallSample.rgb = mix(wallSample.rgb, vec3(0.18, 0.30, 0.38), alpineHaze);
         diffuseColor *= wallSample;`)
       .replace('#include <opaque_fragment>', '#include <opaque_fragment>\n gl_FragColor.a = 2.0;');
   };

@@ -32,7 +32,7 @@ const random = (x: number, z: number, seed: number) => {
 
 // Includes maximum shader widening, lean and the outer corners of angled
 // leaf sprays. Share the same envelope for placement and editor transforms.
-const CROWN = 0.64, TIP = 1.60;
+const CROWN = 0.72, TIP = 1.85;
 
 export function forestSites(track: TrackSpline, options: StudioForest, props: readonly Point[] = []): Float32Array {
   const sites: number[] = [];
@@ -61,7 +61,7 @@ export function forestSites(track: TrackSpline, options: StudioForest, props: re
     const barrier = ground.trackOffset < 0 ? -station.sample.leftBarrier : station.sample.rightBarrier;
     const t = Math.hypot(x - station.pos.x, z - station.pos.z);
     const age = random(col, row, seed + 51);
-    const height = 4.8 + 16 * age ** 0.78;
+    const height = 7.5 + 22 * age ** 0.74;
     if (t < barrier + setback + height * CROWN || t > barrier + depth ||
         track.getPitPavementEdge(x, z) < setback + height * CROWN ||
         treeCorridorBlocker(track,x,z,height*CROWN+setback) ||
@@ -155,7 +155,7 @@ function buildForegroundFiller(
         const x = bx + nx * dist - right.z * shift;
         const z = bz + nz * dist + right.x * shift;
         if (tooClose(x, z, 6.2)) continue;
-        const height = (row === 0 ? 5.8 : 9.0) + r3 * (row === 0 ? 6.5 : 10.5);
+        const height = (row === 0 ? 8.2 : 12.0) + r3 * (row === 0 ? 7.8 : 12.5);
         const radius = height * CROWN;
         if (blocked(x, z, radius) || track.getPitPavementEdge(x, z) < radius + 3) continue;
         const g = track.queryVisualGround(x, z);
@@ -229,8 +229,8 @@ function buildEdgeShrubs(
       const shift = (r3 - 0.5) * 6.0;
       const x = bx + nx * d - right.z * shift;
       const z = bz + nz * d + right.x * shift;
-      const h = 1.9 + r1 * 2.1;
-      const radius = h * 0.95;
+      const h = 2.6 + r1 * 2.8;
+      const radius = h * 1.05;
       if (blocked(x, z, radius) || track.getPitPavementEdge(x, z) < radius + 2.5) continue;
       const g = track.queryVisualGround(x, z);
       const st = track.getSampleAtS(g.trackS);
@@ -250,7 +250,7 @@ function buildEdgeShrubs(
     const x = sites[i * 5], y = sites[i * 5 + 1], z = sites[i * 5 + 2], h = sites[i * 5 + 3], seed = sites[i * 5 + 4];
     proxy.position.set(x, y, z);
     proxy.rotation.set(0, seed * Math.PI * 2, 0);
-    const w = h * (0.95 + (seed * 3.1 % 1) * 0.45);
+    const w = h * (1.10 + (seed * 3.1 % 1) * 0.50);
     proxy.scale.set(w, h, w);
     proxy.updateMatrix();
     mesh.setMatrixAt(i, proxy.matrix);
@@ -371,8 +371,8 @@ function buildCanopyRidgeWall(
         const dist = prev ? Math.hypot(x - prev.x, z - prev.z) : 0;
         const join = Boolean(prev) && dist < 20 && Math.abs(y - prev!.y) < 11 &&
           isClear((prev!.x + x) * 0.5, (prev!.z + z) * 0.5, 5.5);
-        const wave = 2.8 * Math.sin(s * 0.047 + layer * 1.7) + 2.1 * Math.cos(s * 0.113 + side * 0.9) + 1.4 * Math.sin(s * 0.21 + layer);
-        const h = (14.5 + layer * 7.5) + wave;
+        const wave = 4.2 * Math.sin(s * 0.047 + layer * 1.7) + 3.0 * Math.cos(s * 0.113 + side * 0.9) + 2.0 * Math.sin(s * 0.21 + layer);
+        const h = (23.0 + layer * 10.5) + wave;
         const span = 64 + layer * 18;
         const u = join ? prev!.u + dist / span : (s * 0.017 + layer * 0.37) % 1;
         if (!join) flush(layer);
@@ -425,9 +425,9 @@ export function buildForest(inputTrees: Float32Array, atlas: THREE.Texture, opti
   if (options.foliageLight) material.color = options.foliageLight;
   const geometries = [forestCardGeometry(0), forestCardGeometry(1),
     ...[77,138,321,590].map(seed => forestCardGeometry(2,seed))];
-  // Include shader growth and the tips of inclined branches in frustum bounds.
+  // Include towering shader growth, umbrella boughs, and inclined branches in frustum bounds.
   for (const geometry of geometries) geometry.boundingSphere =
-    new THREE.Sphere(new THREE.Vector3(0,.82,0),1.32);
+    new THREE.Sphere(new THREE.Vector3(0,1.08,0),1.88);
   const proxy = new THREE.Object3D(), tint = new THREE.Color();
   const tiles: THREE.InstancedMesh[] = [];
   const instances = new Map<number, { mesh: THREE.InstancedMesh; slot: number }>();
@@ -530,7 +530,7 @@ export function buildForest(inputTrees: Float32Array, atlas: THREE.Texture, opti
         shrubs.visible = camera.position.distanceTo(shrubs.boundingSphere!.center) < 420 + shrubs.boundingSphere!.radius;
       }
       if (detail === previous && shadows === previousShadows && (x - lastX) ** 2 + (y - lastY) ** 2 + (z - lastZ) ** 2 < 6 ** 2) return;
-      ranges.set([56,108,152][detail],420,[950,1650,2400][detail]);
+      ranges.set([68,128,176][detail],480,[1100,1850,2600][detail]);
       lastX = x; lastY = y; lastZ = z; previous = detail; previousShadows = shadows;
       for (const tile of tiles) {
         const { center, radius } = tile.boundingSphere!;

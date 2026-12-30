@@ -47,6 +47,8 @@ describe('layered GT7 forest pipeline', () => {
     const lod1 = forestCardGeometry(1);
     const lod2 = forestCardGeometry(2, 77);
     expect(lod1.getAttribute('position').count).toBeGreaterThan(lod0.getAttribute('position').count);
+    // LOD 1 includes both angled diagonal cards and pitched upper umbrella boughs (24 verts).
+    expect(lod1.getAttribute('position').count).toBeGreaterThanOrEqual(24);
     expect(lod2.getAttribute('position').count).toBeGreaterThan(lod1.getAttribute('position').count);
     expect(lod0.getAttribute('treeLayer')).toBeDefined();
 
