@@ -11,9 +11,9 @@ export function terrainSurfaceShader(material: THREE.MeshStandardMaterial, lands
   const grass = scans.grass, other = scans.rock;
   material.customProgramCacheKey = () => grass && other ? 'scanned-terrainSurfaceShader' : alpine ? 'alpine-meadow' : 'terrain-surface-v2';
   const dry = landscape.profile?.id === 'buddh' || landscape.profile?.region === 'sand';
-  const soil = new THREE.Color(alpine ? 0x7c6b45 : dry ? 0x7d6d51 : 0x59605b);
-  const richGrass = new THREE.Color(alpine ? 0x244716 : dry ? 0x545332 : 0x2c462a);
-  const lightGrass = new THREE.Color(alpine ? 0x3b6521 : dry ? 0x7c7347 : 0x5a693d);
+  const soil = new THREE.Color(alpine ? 0x8a7549 : dry ? 0x947e56 : 0x6b6754);
+  const richGrass = new THREE.Color(alpine ? 0x2f6b18 : dry ? 0x6a6432 : 0x376922);
+  const lightGrass = new THREE.Color(alpine ? 0x548f26 : dry ? 0x928546 : 0x6e8c32);
   filterCarSpecular(material, shader => {
     shader.uniforms.spaGroundDetail = { value: grass || alpine ? alpineMeadow() : detail };
     shader.uniforms.spaSoil = { value: soil };

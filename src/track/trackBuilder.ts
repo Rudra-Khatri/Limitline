@@ -33,7 +33,7 @@ import { paintPitBoxes } from './pitMarkings';
 import { PIT_BLEND_LINE_HALF_WIDTH, PIT_BLEND_LINE_OFFSET } from '../sim/pitStop';
 import type { SceneryTransform } from '../studio/placement';
 import { buildVergeFill } from '../studio/verge';
-import { buildKerbGravel, editedKerbGeometry } from './editedKerbMesh';
+import { buildKerbGravel, editedKerbGeometry, getKerbSurfaceMaps } from './editedKerbMesh';
 import type { GrassPaint } from '../studio/grassBrush';
 import { buildForest, forestSites, type StudioForest } from './forest';
 import { sceneryLayout, treeClearance, type AssetFootprint, type SceneryLayout } from '../studio/sceneryLayout';
@@ -287,7 +287,7 @@ export function buildSpaScene(track: TrackSpline, cover: THREE.Texture, landscap
       edgeMaterial.roughness = 0.72 - 0.42 * film;
       if (kerbMat) {
         kerbMat.color.setScalar(1 - 0.24 * film);
-        if (kerbMat instanceof THREE.MeshStandardMaterial) kerbMat.roughness = 0.84 - 0.09 * film;
+        if (kerbMat instanceof THREE.MeshStandardMaterial) kerbMat.roughness = 0.64 - 0.20 * film;
       }
       if (pitMats) {
         for (const mat of pitMats.paintMats) mat.roughness = 0.76 - 0.45 * film;
@@ -462,9 +462,13 @@ export function buildRoadSurface(root: THREE.Group, track: TrackSpline, cover: T
   let kerbMat: THREE.MeshStandardMaterial | undefined;
   if (track.kerbZones.length) {
     const kerbGeom = editedKerbGeometry(track, {primary:kerbProfile.primary, secondary:kerbProfile.secondary});
+    const kerbMaps = getKerbSurfaceMaps();
     kerbMat = new THREE.MeshStandardMaterial({
       vertexColors: true,
-      roughness: 0.84,
+      map: kerbMaps.map,
+      bumpMap: kerbMaps.bumpMap,
+      bumpScale: 0.028,
+      roughness: 0.64,
       metalness: 0.0,
       side: THREE.DoubleSide,
     });
@@ -485,9 +489,9 @@ export function buildRoadSurface(root: THREE.Group, track: TrackSpline, cover: T
   const runoffTurf: number[] = [];
   const runoffDir: number[] = [];
   const apronColor = new THREE.Color(0x666c68);
-  const gravelColor = new THREE.Color(0x9a8972);
-  const vergeEdgeColor = new THREE.Color(0x3a6421);
-  const vergeColor = new THREE.Color(0x234715);
+  const gravelColor = new THREE.Color(0xaa9675);
+  const vergeEdgeColor = new THREE.Color(0x4d8224);
+  const vergeColor = new THREE.Color(0x2f5b18);
   const turf = new THREE.Color();
   const runoffIdx: number[] = [];
 

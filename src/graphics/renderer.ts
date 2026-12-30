@@ -31,7 +31,7 @@ const shadowLook = new THREE.Vector3();
 
 const SUN_DISTANCE = 220;
 const SHOWROOM_EXPOSURE = 1.0;
-const TRACK_EXPOSURE = 1.04;
+const TRACK_EXPOSURE = 1.08;
 const SKY_BOUNCE = 0xbad7ff;
 const ASPHALT_BOUNCE = 0x5c5b58;
 const SUN_AXES = [VALLEY_SUN_DIRECTION, GOLDEN_SUN_DIRECTION].map(direction => {
@@ -57,7 +57,7 @@ const WORKSHOP_PAINT_LIGHTING = {
 const OVERCAST_SUN = new THREE.Color(0xd9e5f5);
 const OVERCAST_SKY = new THREE.Color(0xa9bed5);
 const WET_HAZE = new THREE.Color(0xbac5cb);
-const DRY_HAZE_DENSITY = 0.00057;
+const DRY_HAZE_DENSITY = 0.00038;
 // Cull distant scenery past the area covered by the circuit landscape.
 const TRACK_VIEW_DISTANCE = 1650;
 // Include the northern ridgeline beyond the first wooded slopes at Spielberg.
@@ -563,8 +563,8 @@ export class SimRenderer {
     this.hemiLight.visible = false;
     this.hemiLight.intensity = 0;
     this.sunLight.color.setHex(golden ? GOLDEN_SUN_COLOR : VALLEY_SUN_COLOR).lerp(OVERCAST_SUN, cloud);
-    this.sunLight.intensity = THREE.MathUtils.lerp(golden ? 4.95 : 3.45, 1.55, cloud);
-    this.foliageLight.setRGB(golden ? 1.24 : 1.04, golden ? 0.98 : 1.12, golden ? 0.66 : 0.94)
+    this.sunLight.intensity = THREE.MathUtils.lerp(golden ? 4.95 : 4.20, 1.55, cloud);
+    this.foliageLight.setRGB(golden ? 1.24 : 1.10, golden ? 0.98 : 1.16, golden ? 0.66 : 0.86)
       .lerp(OVERCAST_SKY, cloud * 0.52);
     this.scene.environment = this.trackEnvironment(golden ? 'golden' : 'day');
     this.scene.environmentIntensity = golden
@@ -587,7 +587,7 @@ export class SimRenderer {
       this.trackHaze.setHex(golden ? GOLDEN_HAZE : VALLEY_HAZE).lerp(WET_HAZE, cloud);
       this.scene.fog.color.copy(this.trackHaze);
       if (day) this.scene.fog.color.copy(day.horizon).lerp(WET_HAZE,cloud);
-      const dryHaze = day ? 0.00046 : this.spielberg ? (golden ? 0.00054 : 0.00046) : (golden ? 0.00106 : DRY_HAZE_DENSITY);
+      const dryHaze = day ? 0.00030 : this.spielberg ? (golden ? 0.00042 : 0.00032) : (golden ? 0.00084 : DRY_HAZE_DENSITY);
       this.scene.fog.density = THREE.MathUtils.lerp(dryHaze, 0.00214, cloud);
       this.sky?.setWeather(this.trackHaze, this.sunAxes.direction, this.sunLight.color, golden, cloud);
     }
@@ -1076,7 +1076,7 @@ export class SimRenderer {
     const isMid = samplingPreset(settings) === 'medium';
     const requestedAniso = settings.anisotropy ?? 0;
     const anisotropy = requestedAniso > 0 ? Math.min(requestedAniso, gpuMax) : isLow ? Math.min(4, gpuMax) : gpuMax;
-    const terrainAnisotropy = requestedAniso > 0 ? Math.min(requestedAniso, gpuMax) : isLow ? Math.min(2, gpuMax) : Math.min(4, gpuMax);
+    const terrainAnisotropy = requestedAniso > 0 ? Math.min(requestedAniso, gpuMax) : isLow ? Math.min(4, gpuMax) : Math.min(8, gpuMax);
     const capAllTerrain = requestedAniso > 0 || isLow || isMid;
     setTextureAnisotropyLimit(anisotropy, terrainAnisotropy, capAllTerrain);
     syncLoadedSurfaceAnisotropy();

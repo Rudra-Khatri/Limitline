@@ -38,12 +38,35 @@ export function limitSkyRadiance(data: Float32Array) {
   }
 }
 
+// Deepen washed-out pale daylight sky dome into a crisp GT7 cobalt-azure sky
+// while keeping white clouds and the solar disc pure and unclipped.
+export function enrichDaySky(data: Float32Array, width: number, height: number): void {
+  const skyEnd = Math.floor(height * 0.53);
+  for (let y = 0; y < skyEnd; y++) {
+    const elev = Math.max(0, 1 - y / skyEnd);
+    const blueMask = THREE.MathUtils.smoothstep(elev, 0.0, 0.65);
+    for (let x = 0; x < width; x++) {
+      const i = (y * width + x) * 4;
+      const r = data[i], g = data[i + 1], b = data[i + 2];
+      const peak = Math.max(r, g, b);
+      // Leave clouds & solar disc bright and neutral; enrich predominantly blue sky pixels.
+      if (peak > 2.2 || b <= r * 1.08) continue;
+      const blueness = THREE.MathUtils.clamp((b - r) / Math.max(0.08, b), 0, 1);
+      const weight = blueness * (0.45 + 0.55 * blueMask);
+      data[i] = r * (1 - 0.34 * weight);
+      data[i + 1] = g * (1 - 0.06 * weight);
+      data[i + 2] = b * (1 + 0.24 * weight);
+    }
+  }
+}
+
 export async function loadDaySky() {
   // Measure before conversion because the solar disc exceeds half-float range.
   const source = await new RGBELoader().setDataType(THREE.FloatType).loadAsync('/textures/real/sky_day_2k.hdr');
   const {width,height} = source.image;
   const data: unknown = source.image.data;
   if (!(data instanceof Float32Array)) throw new Error("Expected float RGBE radiance");
+  enrichDaySky(data, width, height);
   const lighting = measureSky(data,width,height);
   limitSkyRadiance(data);
   const pixels = Uint16Array.from(data, THREE.DataUtils.toHalfFloat);

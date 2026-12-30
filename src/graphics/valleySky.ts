@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { smoothstep } from '../core/math';
 
-export const VALLEY_HAZE = 0xa8d2f5;
+export const VALLEY_HAZE = 0x94caf7;
 export const VALLEY_SUN_COLOR = 0xfff0d4;
 export const GOLDEN_SUN_COLOR = 0xffbd78;
 export const GOLDEN_HAZE = 0xe2b598;
@@ -301,7 +301,7 @@ export function createValleySky(radius: number) {
         #include <colorspace_fragment>
         // Three applies scene fog in output space, after tone mapping.
         gl_FragColor.rgb = mix(linearToOutputTexel(vec4(horizon, 1.0)).rgb,
-          gl_FragColor.rgb, smoothstep(0.0, 0.115, ray.y));
+          gl_FragColor.rgb, smoothstep(0.0, 0.068, ray.y));
       }
     `,
   });

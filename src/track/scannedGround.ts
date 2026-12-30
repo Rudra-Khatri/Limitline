@@ -15,12 +15,12 @@ export interface TurfOptions {
   dryness?: number;
 }
 
-// All grass tints calibrated 20% darker across every biome for deep, rich OLED-ready contrast.
+// GT7-calibrated sunlit golden-emerald grass tints across every biome (warm yellow-green tops, never blue-grey).
 export const DEFAULT_TURF_OPTIONS: Required<TurfOptions> = {
-  tint: [0.424, 0.504, 0.576],
+  tint: [0.58, 0.78, 0.28],
   stripeWidthM: 2.5,
   crossStripes: 640,
-  stripeStrength: 0.92,
+  stripeStrength: 0.94,
   dryness: 0.08,
 };
 
@@ -43,15 +43,15 @@ export function resolveTurfOptions(
 ): Required<TurfOptions> {
   let base: Omit<Required<TurfOptions>, 'crossStripes'>;
   if ((venueId && DESERT_VENUES.has(venueId)) || terrainProfile === 'desert') {
-    base = { tint: [0.440, 0.512, 0.488], stripeWidthM: 2.6, stripeStrength: 0.78, dryness: 0.16 };
+    base = { tint: [0.72, 0.70, 0.34], stripeWidthM: 2.6, stripeStrength: 0.80, dryness: 0.18 };
   } else if ((venueId && ALPINE_VENUES.has(venueId)) || (mappedLandscape && !venueId)) {
-    base = { tint: [0.368, 0.520, 0.544], stripeWidthM: 2.55, stripeStrength: 0.88, dryness: 0.08 };
+    base = { tint: [0.50, 0.76, 0.27], stripeWidthM: 2.55, stripeStrength: 0.92, dryness: 0.06 };
   } else if (terrainProfile === 'coastal') {
-    base = { tint: [0.496, 0.512, 0.576], stripeWidthM: 2.6, stripeStrength: 0.76, dryness: 0.24 };
+    base = { tint: [0.64, 0.74, 0.30], stripeWidthM: 2.6, stripeStrength: 0.82, dryness: 0.20 };
   } else if (terrainProfile === 'moorland') {
-    base = { tint: [0.400, 0.464, 0.528], stripeWidthM: 2.7, stripeStrength: 0.72, dryness: 0.20 };
+    base = { tint: [0.52, 0.68, 0.26], stripeWidthM: 2.7, stripeStrength: 0.76, dryness: 0.18 };
   } else {
-    base = { tint: [0.424, 0.504, 0.576], stripeWidthM: 2.5, stripeStrength: 0.92, dryness: 0.08 };
+    base = { tint: [0.58, 0.78, 0.28], stripeWidthM: 2.5, stripeStrength: 0.94, dryness: 0.08 };
   }
   return {
     ...base,
@@ -272,7 +272,7 @@ export function scannedGround(
         float mowReach = 1.0 - smoothstep(14.0, 30.0, vTurfFrame.x);
         float mowPatch = 0.68 + 0.32 * broadFbm;
         stripeAmp = uTurfMow.z * 0.56 * mowReach * mowPatch * smoothstep(0.14, 0.62, turfEdgeRaw) * (1.0 - smoothstep(160.0, 440.0, turfCamDist));
-        vec3 mowTint = mix(vec3(0.84, 0.88, 0.79), vec3(1.14, 1.12, 0.94), mowSheenBoost);
+        vec3 mowTint = mix(vec3(0.82, 0.90, 0.70), vec3(1.20, 1.22, 0.86), mowSheenBoost);
         turfAlbedo *= mix(vec3(1.0), mowTint, stripeAmp);
         // Subtle darker mower-deck overlap line between adjacent curved bands.
         turfAlbedo *= 1.0 - 0.085 * mowSeam * stripeAmp;
@@ -365,7 +365,7 @@ export function scannedGround(
         float turfOmv = 1.0 - turfNdotV;
         float turfFresnel = turfOmv * turfOmv * turfOmv;
         // Translucent warm-emerald blade scatter when low sun passes through grass tips.
-        reflectedLight.directDiffuse += turfAlbedo * vec3(1.55, 1.72, 0.65) * turfSss * (0.24 + 0.20 * mowSheenBoost) * turfMask;
+        reflectedLight.directDiffuse += turfAlbedo * vec3(1.65, 1.85, 0.68) * turfSss * (0.26 + 0.22 * mowSheenBoost) * turfMask;
         // Soft grazing cuticle/microfiber sheen across mown blade tops.
         float turfSheen = turfFresnel * (0.042 + 0.052 * mowSheenBoost + 0.024 * windWave) * (0.35 + 0.65 * turfSunUp) * (0.45 + 0.55 * turfTipH);
         reflectedLight.indirectSpecular += mix(vec3(0.45, 0.56, 0.36), vec3(0.76, 0.80, 0.58), turfSunUp * 0.6) * turfSheen * turfMask;

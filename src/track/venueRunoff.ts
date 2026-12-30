@@ -4,14 +4,14 @@ import type { TrackSpline } from './trackSpline';
 type PaintedApron = readonly [apex: number, side: -1 | 1, length: number, paint: number, stripe?: number];
 
 const APRONS: Record<string, readonly PaintedApron[]> = {
-  'red-bull-ring': [[292, -1, 82, 0xb33d43], [1238, -1, 78, 0xb63846], [2036, -1, 63, 0xb84247],
-    [2510, 1, 74, 0xa82e3c], [2866, 1, 83, 0xb33942], [3611, -1, 107, 0xaa303c], [3836, -1, 97, 0xb53843]],
-  'albert-park': [[334, -1, 54, 0x3e7667], [1068, -1, 46, 0x42786b],
-    [3310, 1, 60, 0x487e73], [4098, -1, 58, 0x477a70], [4619, 1, 49, 0x3e7667]],
-  buddh: [[144, -1, 64, 0xca7136, 0xded1b5], [526, -1, 72, 0xbf6735, 0xe0d5bf],
-    [1820, -1, 71, 0xc77340, 0xe3d7c1], [2498, 1, 54, 0xba6631, 0xe3d7c1],
-    [3100, -1, 137, 0xca7136, 0xe3d7c1], [3844, -1, 60, 0xba6631, 0xded1b5],
-    [4542, 1, 68, 0xc8733c, 0xe3d7c1]],
+  'red-bull-ring': [[292, -1, 82, 0xc92a32], [1238, -1, 78, 0xcc2636], [2036, -1, 63, 0xce3038],
+    [2510, 1, 74, 0xc22432], [2866, 1, 83, 0xc92a32], [3611, -1, 107, 0xc42430], [3836, -1, 97, 0xcb2834]],
+  'albert-park': [[334, -1, 54, 0x0c9a54], [1068, -1, 46, 0x0e9f58],
+    [3310, 1, 60, 0x10a45a], [4098, -1, 58, 0x0f9d56], [4619, 1, 49, 0x0c9a54]],
+  buddh: [[144, -1, 64, 0xd8742c, 0xeee5d0], [526, -1, 72, 0xd26a28, 0xeee5d0],
+    [1820, -1, 71, 0xd87630, 0xefe7d4], [2498, 1, 54, 0xcc6624, 0xefe7d4],
+    [3100, -1, 137, 0xd8742c, 0xefe7d4], [3844, -1, 60, 0xcd6624, 0xeee5d0],
+    [4542, 1, 68, 0xd6722c, 0xefe7d4]],
 };
 
 // True only inside the authored painted braking-zone escape aprons so non-painted straights

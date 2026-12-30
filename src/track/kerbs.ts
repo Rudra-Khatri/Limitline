@@ -47,7 +47,7 @@ export interface StudioKerb {
   stripe: number;
 }
 
-export const KERB_PAINT = { red: 0xd5423e, blue: 0x3a71c6, yellow: 0xe2bc39, white: 0xe6e7d9 };
+export const KERB_PAINT = { red: 0xe32428, blue: 0x0c72d8, yellow: 0xf4c41e, white: 0xf3f3ee };
 export const KERB_WIDTH = 1.25;
 export const lapFraction = (value: number) => ((value % 1) + 1) % 1;
 
@@ -113,9 +113,9 @@ export function authoredKerbZones(kerbs: readonly StudioKerb[], length: number):
 // belongs on the mesh, never in the wheel or floor collision height.
 export function kerbLift(profile: KerbProfile, across: number): number {
   const edge = smoothstep(0, .2, across) * (1 - smoothstep(.78, 1, across));
-  if (profile === 'flat') return .004 * edge;
-  if (profile === 'raised') return (.008 + .097 * smoothstep(.1,.78,across)) * edge;
-  return (.006 + .012 * across) * edge;
+  if (profile === 'flat') return .005 * edge;
+  if (profile === 'raised') return (.009 + .108 * smoothstep(.1,.78,across)) * edge;
+  return (.007 + .018 * across) * edge;
 }
 
 export function kerbSpacing(zone: KerbZone) {
@@ -128,5 +128,5 @@ export function kerbRib(zone: KerbZone, s: number, across: number) {
   const phase = (s - zone.startS) / kerbSpacing(zone);
   const tooth = 1 - Math.abs(2 * (phase - Math.floor(phase)) - 1);
   const edge = smoothstep(0, .26, across) * (1 - smoothstep(.7, 1, across));
-  return edge * (zone.profile === 'raised' ? .024 : .021) * smoothstep(.12, .95, tooth);
+  return edge * (zone.profile === 'raised' ? .028 : .024) * smoothstep(.12, .95, tooth);
 }

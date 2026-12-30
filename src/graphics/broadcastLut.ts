@@ -125,16 +125,16 @@ export const OLED_GRADE_GLSL = /* glsl */ `
   vec3 applyDisplayGrade(vec3 color, vec2 uv, vec3 sunGlare) {
     color = clamp(color, 0.0, 1.0);
     float light = dot(color, vec3(0.2126, 0.7152, 0.0722));
-    // Deep OLED S-curve toe pulls hazy grey tarmac/shadows into rich ink while keeping sunlit punch.
-    float curve = clamp(light + 0.56 * light * (1.0 - light) * (light - 0.44), 0.0, 1.0);
-    curve = pow(curve, 1.055);
+    // GT7-inspired daylight punch: crisp open midtones, clean shadow depth, rich sky/grass/paint vibrance.
+    float curve = clamp(light + 0.42 * light * (1.0 - light) * (light - 0.38), 0.0, 1.0);
+    curve = pow(curve, 1.015);
     float maxC = max(max(color.r, color.g), color.b);
     float minC = min(min(color.r, color.g), color.b);
-    float vibrance = 1.24 + (1.0 - (maxC - minC)) * 0.20 - smoothstep(0.84, 1.0, light) * 0.22;
+    float vibrance = 1.30 + (1.0 - (maxC - minC)) * 0.22 - smoothstep(0.86, 1.0, light) * 0.24;
     color = vec3(curve) + (color - light) * vibrance;
-    float shadows = smoothstep(0.03, 0.16, light) * (1.0 - smoothstep(0.20, 0.54, light));
+    float shadows = smoothstep(0.03, 0.16, light) * (1.0 - smoothstep(0.20, 0.50, light));
     float highlights = smoothstep(0.55, 0.88, light) * (1.0 - smoothstep(0.88, 1.0, light));
-    color += vec3(-0.008, 0.001, 0.014) * shadows + vec3(0.014, 0.004, -0.012) * highlights;
+    color += vec3(-0.004, 0.001, 0.008) * shadows + vec3(0.018, 0.008, -0.010) * highlights;
     // Subtle anamorphic solar glare streak when facing the sun during dry clear conditions.
     if (sunGlare.z > 0.001) {
       vec2 delta = uv - sunGlare.xy;
@@ -178,7 +178,7 @@ export const OLED_GRADE_GLSL = /* glsl */ `
       color += vec3(1.0, 0.84, 0.62) * ((streak * 0.14 + halo * 0.11)*visibility + shafts) * sunGlare.z;
     }
     vec2 lens = (uv - vec2(0.5, 0.49)) * vec2(1.0, 0.94);
-    color *= 1.0 - 0.10 * smoothstep(0.073, 0.436, dot(lens, lens));
+    color *= 1.0 - 0.055 * smoothstep(0.095, 0.48, dot(lens, lens));
     return clamp(color, 0.0, 1.0);
   }
 `;

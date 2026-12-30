@@ -10,6 +10,7 @@ export const GRAPHICS_PRESETS: Record<Exclude<GraphicsPreset, 'custom'>, Graphic
     shadowQuality: 0,
     reflectionQuality: 0,
     motionBlur: 0.35,
+    cinematicLighting: true,
     antialiasing: true,
     tracksideDetail: 1,
     effectsQuality: 1,
@@ -25,6 +26,7 @@ export const GRAPHICS_PRESETS: Record<Exclude<GraphicsPreset, 'custom'>, Graphic
     shadowQuality: 2,
     reflectionQuality: 1,
     motionBlur: 0.35,
+    cinematicLighting: true,
     antialiasing: true,
     tracksideDetail: 1,
     effectsQuality: 1,
@@ -127,10 +129,11 @@ export function getInitialGraphicsSettings(saved: GraphicsSettings | null, phone
     };
   }
   if (preset === 'medium') {
-    return { ...saved, antialiasing: true, shadowQuality: GRAPHICS_PRESETS.medium.shadowQuality };
+    return { ...saved, antialiasing: true, shadowQuality: GRAPHICS_PRESETS.medium.shadowQuality,
+      cinematicLighting: saved.cinematicLighting ?? true };
   }
   if (preset === 'low') {
-    return { ...saved, antialiasing: true };
+    return { ...saved, antialiasing: true, cinematicLighting: saved.cinematicLighting ?? true };
   }
   return { ...saved, antialiasing: true };
 }
