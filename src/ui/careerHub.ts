@@ -49,6 +49,7 @@ import {
   type HelmetPatternId,
   type NationalityCode,
 } from '../career/driverProfile';
+import { DriverStage3D, type StageSubject } from '../career/driverStage3d';
 import {
   countRadioMessages,
   formatRadioText,
@@ -104,6 +105,11 @@ export async function openCareerHub(cb: CareerHubCallbacks): Promise<() => void>
   let state: CareerState | null = await storage.getKV<CareerState>(CAREER_STORAGE_KEY);
   let activeTab: HubTab = 'paddock';
   let driverSubTab: DriverSubTab = 'helmet';
+  let stageSubject: StageSubject = 'helmet';
+  let stage3d: DriverStage3D | null = null;
+  let stageHost: HTMLDivElement | null = null;
+  let stageFallback = false;
+  let stageStatusText = 'Loading 3D studio…';
   let radioFilter: RadioCategory | 'all' = 'all';
   let radioQuery = '';
   let nextSeasonTeam: number | null = null;
@@ -126,14 +132,26 @@ export async function openCareerHub(cb: CareerHubCallbacks): Promise<() => void>
     seed: generateSeed(),
   };
 
+  const disposeStage = () => {
+    stage3d?.dispose();
+    stage3d = null;
+    stageHost?.remove();
+    stageHost = null;
+  };
+
   let closed = false;
   const close = () => {
     if (closed) return;
     closed = true;
+    disposeStage();
+    window.removeEventListener('resize', onResize);
     window.removeEventListener('keydown', onKey);
     backdrop.remove();
     cb.onClose();
   };
+
+  const onResize = () => stage3d?.resize();
+  window.addEventListener('resize', onResize);
 
   const onKey = (ev: KeyboardEvent) => {
     if (ev.key === 'Escape') close();
@@ -146,10 +164,59 @@ export async function openCareerHub(cb: CareerHubCallbacks): Promise<() => void>
     if (!closed && rerender) render();
   };
 
+  const syncStage = () => {
+    if (!state || activeTab !== 'driver') {
+      disposeStage();
+      return;
+    }
+    const mount = backdrop.querySelector<HTMLElement>('#career-stage-mount');
+    if (!mount) return;
+    if (!stageFallback) {
+      if (!stage3d || !stageHost) {
+        stageHost = document.createElement('div');
+        stageHost.className = 'career-stage-3d';
+        mount.replaceChildren(stageHost);
+        try {
+          stage3d = new DriverStage3D(stageHost, state.driver, stageSubject, st => {
+            if (closed) return;
+            const statusEl = backdrop.querySelector<HTMLElement>('#career-stage-status');
+            if (st.loading) {
+              stageStatusText = 'Loading CC0 3D studio…';
+            } else if (st.error) {
+              stageFallback = true;
+              disposeStage();
+              render();
+              return;
+            } else {
+              stageStatusText = `Drag to orbit 360° · ${st.morphCount ?? 10} live morphs`;
+            }
+            if (statusEl) statusEl.textContent = stageStatusText;
+          });
+        } catch {
+          stageFallback = true;
+          disposeStage();
+        }
+      } else {
+        if (stageHost.parentElement !== mount) mount.replaceChildren(stageHost);
+        stage3d.resize();
+        stage3d.setSubject(stageSubject);
+        stage3d.applyProfile(state.driver);
+      }
+      const statusEl = backdrop.querySelector<HTMLElement>('#career-stage-status');
+      if (statusEl) statusEl.textContent = stageStatusText;
+    } else {
+      const canvas = backdrop.querySelector<HTMLCanvasElement>('#career-helmet-canvas');
+      if (canvas) renderHelmetPreview(canvas, state.driver.helmet, state.driver);
+    }
+  };
+
   const updateHelmetCanvas = () => {
     if (!state) return;
-    const canvas = backdrop.querySelector<HTMLCanvasElement>('#career-helmet-canvas');
-    if (canvas) renderHelmetPreview(canvas, state.driver.helmet, state.driver);
+    if (stage3d) stage3d.applyProfile(state.driver);
+    else {
+      const canvas = backdrop.querySelector<HTMLCanvasElement>('#career-helmet-canvas');
+      if (canvas) renderHelmetPreview(canvas, state.driver.helmet, state.driver);
+    }
   };
 
   const applyTeamTheme = (teamIndex: number) => {
@@ -503,8 +570,18 @@ export async function openCareerHub(cb: CareerHubCallbacks): Promise<() => void>
     return `
       <div class="career-driver-layout">
         <section class="career-panel career-helmet-stage">
-          <h3>Helmet Studio Preview <small>${d.helmet.finish.toUpperCase()}</small></h3>
-          <canvas id="career-helmet-canvas" class="career-helmet-canvas" width="640" height="480" aria-label="Custom helmet preview"></canvas>
+          <h3>
+            <span>${stageSubject === 'driver' ? '3D Driver Studio' : '3D Helmet Studio'}</span>
+            <small>${stageSubject === 'driver' ? 'CC0 MPFB2' : escapeHtml(d.helmet.finish.toUpperCase())}</small>
+          </h3>
+          <div class="career-subtabs">
+            <button type="button" class="career-chip-btn ${stageSubject === 'helmet' ? 'is-active' : ''}" data-stage="helmet">3D Helmet</button>
+            <button type="button" class="career-chip-btn ${stageSubject === 'driver' ? 'is-active' : ''}" data-stage="driver">3D Driver Face</button>
+          </div>
+          <div id="career-stage-mount" class="career-stage-mount">
+            ${stageFallback ? `<canvas id="career-helmet-canvas" class="career-helmet-canvas" width="640" height="480" aria-label="Custom helmet preview"></canvas>` : ''}
+          </div>
+          <div class="career-muted" id="career-stage-status" style="text-align:center;font-size:11px;">${escapeHtml(stageFallback ? '2D studio preview active' : stageStatusText)}</div>
           <div class="career-driver-badge">
             <div>
               <strong style="font-size:15px;">${nat.flag} ${escapeHtml(formatDriverFullName(d))}</strong>
@@ -515,8 +592,8 @@ export async function openCareerHub(cb: CareerHubCallbacks): Promise<() => void>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
             <button type="button" class="btn" id="cd-export-uv" style="flex:1;">Export Helmet UV PNG</button>
           </div>
-          <p class="career-notice">
-            <strong>Realistic 3D Head Status (Roadmap Phase 2):</strong> Your facial sliders map 1:1 to <strong>CC0 MPFB2 / MakeHuman</strong> blendshape targets so no procedural blob model is substituted. Real rigged driver &amp; helmet GLBs will bind directly to this saved profile when exported from Blender 4.3.2.
+          <p class="career-notice" style="border-left-color:#1ed16d;background:rgba(30,209,109,0.08);color:#c2f8d8;">
+            <strong>Real Non-Procedural CC0 Assets Active:</strong> Realistic MPFB2/MakeHuman driver bust (10 live bilateral facial Shape Keys) + sculpted FIA 8860-2018 GT3 helmet baked in the cloud (zero local Blender load).
           </p>
         </section>
 
@@ -802,7 +879,7 @@ export async function openCareerHub(cb: CareerHubCallbacks): Promise<() => void>
       </div>`;
 
     drawCircuitTiles(backdrop);
-    updateHelmetCanvas();
+    syncStage();
 
     const strategy = activeTab === 'paddock' && s.phase === 6
       ? raceStrategy(round.wetness, round.laps, backdrop.querySelector<HTMLElement>('#cp-strategy'))
@@ -853,9 +930,18 @@ export async function openCareerHub(cb: CareerHubCallbacks): Promise<() => void>
     });
 
     // Driver & Helmet events
+    backdrop.querySelectorAll<HTMLButtonElement>('[data-stage]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        stageSubject = btn.dataset.stage as StageSubject;
+        stage3d?.setSubject(stageSubject);
+        render();
+      });
+    });
     backdrop.querySelectorAll<HTMLButtonElement>('[data-dsub]').forEach(btn => {
       btn.addEventListener('click', () => {
         driverSubTab = btn.dataset.dsub as DriverSubTab;
+        if (driverSubTab === 'face') stageSubject = 'driver';
+        else if (driverSubTab === 'helmet') stageSubject = 'helmet';
         render();
       });
     });

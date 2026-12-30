@@ -1,0 +1,52 @@
+{
+  "jawWidth": {
+    "shapeKey": "ll_jawWidth",
+    "mpfb2Target": "chin-width-incr",
+    "file": "chin-width-incr.target.gz"
+  },
+  "chinLength": {
+    "shapeKey": "ll_chinLength",
+    "mpfb2Target": "chin-height-incr",
+    "file": "chin-height-incr.target.gz"
+  },
+  "cheekFullness": {
+    "shapeKey": "ll_cheekFullness",
+    "mpfb2Target": "l-cheek-volume-incr+r-cheek-volume-incr",
+    "file": "l-cheek-volume-incr.target.gz"
+  },
+  "browRidge": {
+    "shapeKey": "ll_browRidge",
+    "mpfb2Target": "forehead-temple-incr",
+    "file": "forehead-temple-incr.target.gz"
+  },
+  "browTilt": {
+    "shapeKey": "ll_browTilt",
+    "mpfb2Target": "eyebrows-angle-up",
+    "file": "eyebrows-angle-up.target.gz"
+  },
+  "eyeSpacing": {
+    "shapeKey": "ll_eyeSpacing",
+    "mpfb2Target": "l-eye-push1-out+r-eye-push1-out",
+    "file": "l-eye-push1-out.target.gz"
+  },
+  "eyeTilt": {
+    "shapeKey": "ll_eyeTilt",
+    "mpfb2Target": "l-eye-corner2-up+r-eye-corner2-up",
+    "file": "l-eye-corner2-up.target.gz"
+  },
+  "noseBridge": {
+    "shapeKey": "ll_noseBridge",
+    "mpfb2Target": "nose-scale-depth-incr",
+    "file": "nose-scale-depth-incr.target.gz"
+  },
+  "noseWidth": {
+    "shapeKey": "ll_noseWidth",
+    "mpfb2Target": "nose-width1-incr",
+    "file": "nose-width1-incr.target.gz"
+  },
+  "lipFullness": {
+    "shapeKey": "ll_lipFullness",
+    "mpfb2Target": "mouth-upperlip-volume-incr",
+    "file": "mouth-upperlip-volume-incr.target.gz"
+  }
+}

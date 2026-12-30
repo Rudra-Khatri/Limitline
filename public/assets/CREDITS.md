@@ -110,3 +110,8 @@ The derived map database is available under [ODbL 1.0](https://opendatacommons.o
 ## Circuit measurements
 
 The Red Bull Ring model uses the 2.5 m gravel-strip width behind the exit kerbs at Turns 9 and 10 described in the [FIA's 2024 circuit update](https://www.fia.com/news/f1-ringing-changes-how-fia-finding-limit-red-bull-ring-thanks-key-circuit-updates). The model follows the simulated kerb endpoints. No survey, photography or LiDAR from the FIA is included.
+
+## 10. Career Driver & Helmet Assets (`public/assets/characters/`)
+
+- **Realistic Human Driver Bust & Full Rig (`driver_head.glb`, `driver_full.glb`)**: Generated via headless cloud **Blender 4.3.2** + **MPFB2 v2.0.18** using the **MakeHuman System Assets CC0** pack (`makehuman_system_assets_cc0.zip`) — skin, eyes, eyebrows, eyelashes, hair, clothing, shoes, base anatomy, rig, and facial Shape Key morph targets are **CC0 1.0 Universal (Public Domain)**, free for personal and commercial use without attribution requirement. Exported GLB meshes are unencumbered by MPFB2's GPLv3 add-on code.
+- **FIA 8860-2018 GT3 Racing Helmet (`helmet.glb`)**: Original sculpted hard-surface asset created for Limitline (`scripts/blender/build_gt3_helmet.py`), with live customizable shell UV & visor tinting.
