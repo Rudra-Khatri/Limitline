@@ -23,9 +23,7 @@ import {
   createDefaultDriverProfile,
   formatDriverFullName,
   formatDriverShortName,
-  HELMET_PATTERNS,
-  HELMET_PRESETS,
-  MPFB2_MORPH_SPECS,
+  POPULAR_RACE_NUMBERS,
   sanitizeDriverCode,
 } from '../src/career/driverProfile';
 import {
@@ -172,18 +170,12 @@ describe('GT3 Driver Career — The Paddock', () => {
     if (chosenTeam !== state.teamIndex) expect(season2.rd.aero.level).toBe(0);
   });
 
-  it('persists Driver Maker profile, MPFB2 morph mappings, and helmet design via storage', async () => {
+  it('persists Driver identity profile via storage', async () => {
     const profile = createDefaultDriverProfile();
     expect(sanitizeDriverCode('a1b', 'Verstappen')).toBe('ABV');
     expect(formatDriverFullName(profile)).toBe('Alex Mercer');
     expect(formatDriverShortName(profile)).toBe('A. Mercer');
-    expect(MPFB2_MORPH_SPECS.length).toBe(12);
-    for (const spec of MPFB2_MORPH_SPECS) {
-      expect(spec.mpfb2Target.length).toBeGreaterThan(3);
-      expect(spec.key in profile.faceMorphs).toBe(true);
-    }
-    expect(HELMET_PATTERNS.length).toBe(6);
-    expect(HELMET_PRESETS.length).toBe(6);
+    expect(POPULAR_RACE_NUMBERS.length).toBeGreaterThanOrEqual(9);
 
     const saved = createCareerState({ carId: 'mclaren-720s-gt3', teamIndex: 1, driver: { ...profile, number: 88 } });
     await storage.setKV(CAREER_STORAGE_KEY, saved);
