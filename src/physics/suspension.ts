@@ -65,13 +65,16 @@ export function evaluateSuspension(
     const v = compressionSpeeds[i];
     const damperForce = v * (v >= 0 ? cBump : cRebound);
 
-    // Progressive bump stop above maxTravel
+    // Progressive elastomer bump stop above maxTravel (smoothly saturated so sharp kerb steps
+    // or heavy landings compress firmly without firing runaway 40kN+ launch spikes on one wheel).
     let bumpStopForce = 0;
     let bottomingOut = false;
     if (comp > maxTravel) {
       const over = comp - maxTravel;
       const engagement = clamp(over / 0.018, 0, 1);
-      bumpStopForce = Math.max(0, engagement * (over * spec.bumpStopStiffness + v * 4500));
+      const rawBump = engagement * (over * spec.bumpStopStiffness + v * 4500);
+      const bumpCap = Math.max(8500, staticCornerLoadsN[i] * 3.0);
+      bumpStopForce = Math.max(0, bumpCap * Math.tanh(rawBump / bumpCap));
       bottomingOut = true;
     }
 

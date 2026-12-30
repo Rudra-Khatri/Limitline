@@ -1180,7 +1180,7 @@ export class TrackSpline {
       surface = 'kerb';
       onTrack = true;
       const across = local / width;
-      const gain = clamp(zone.heightScale ?? 1,0.2,2.5) * kerbRamp(zone,trackS);
+      const gain = clamp(zone.heightScale ?? 1, 0.2, 1.45) * kerbRamp(zone, trackS);
       groundY += kerbLift(zone.profile ?? 'bevel',across) * gain;
       kerbSpacingM = zone.profile === 'flat' ? 0 : kerbSpacing(zone);
       kerbBumpM = kerbRib(zone,trackS,across) * gain;
@@ -1257,9 +1257,9 @@ export class TrackSpline {
       wallSide = 0;
     }
     if (this.splitter && !this.modelSurface) {
-      const top = this.splitter(x,z);
-      if (top > groundY && top-groundY < 0.5) {
-        groundY = top;
+      const top = this.splitter(x, z);
+      if (top > groundY && top - groundY < 0.5) {
+        groundY = Math.min(top, groundY + 0.065);
         kerbBumpM = 0;
         kerbSpacingM = undefined;
         surface = 'kerb';

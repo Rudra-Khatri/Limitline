@@ -813,3 +813,49 @@ it.each(['KeyA', 'KeyD'])('settles the GT-R after a short %s correction on a str
     vi.unstubAllGlobals();
   }
 });
+
+it('keeps the GT-R planted without rolling over when striking a raised kerb at 200 km/h', () => {
+  const car = new VehiclePhysics(DEFAULT_GT_R_SETUP, undefined, GT_R_SPEC);
+  car.reset(vec3(), 0);
+  const flatGround: GroundSample = {
+    groundY: 0, normal: vec3(0, 1, 0), surface: 'asphalt', kerbBumpM: 0,
+    trackS: 0, trackOffset: 0, onTrack: true, trackRubbering: 0,
+    barrierPenetrationM: 0, barrierNormalX: 0, barrierNormalZ: 0,
+  };
+  for (let i = 0; i < 120; i++) {
+    car.velocity.z = -56;
+    car.wheelOmega.fill(56 / car.spec.tyreRadiusRearM);
+    car.powertrain.gear = 4;
+    car.step({ throttle: 0.4, brake: 0, steer: 0, clutch: false, shiftUp: false, shiftDown: false, pitLimiterToggle: false }, () => flatGround, dryConditions);
+  }
+  car.position.x = 0;
+  car.position.z = 0;
+  const baseY = car.position.y;
+  const kerbQuery = (x: number, z: number): GroundSample => {
+    const onKerb = x < -0.5 && x > -1.9 && z < -25 && z > -70;
+    const across = onKerb ? Math.min(1, Math.max(0, (-0.5 - x) / 1.25)) : 0;
+    const edge = Math.min(1, across / 0.2) * (1 - Math.max(0, (across - 0.78) / 0.22));
+    const lift = onKerb ? 0.049 * edge : 0;
+    const rib = onKerb ? 0.020 * (0.5 + 0.5 * Math.sin(z * 2.8)) * Math.sin(across * Math.PI) : 0;
+    return {
+      ...flatGround,
+      groundY: lift,
+      surface: onKerb ? 'kerb' : 'asphalt',
+      kerbBumpM: rib,
+      kerbSpacingM: onKerb ? 1.1 : undefined,
+      trackS: Math.max(0, -z),
+      trackOffset: x,
+    };
+  };
+  let maxRollDeg = 0;
+  let maxLiftM = 0;
+  for (let i = 0; i < 300; i++) {
+    car.step({ throttle: 0.55, brake: 0, steer: i < 150 ? -0.85 : 0, clutch: false, shiftUp: false, shiftDown: false, pitLimiterToggle: false }, kerbQuery, dryConditions);
+    const q = car.telemetry.orientation;
+    const roll = Math.abs(Math.asin(Math.max(-1, Math.min(1, 2 * (q.w * q.z + q.x * q.y))))) * 180 / Math.PI;
+    maxRollDeg = Math.max(maxRollDeg, roll);
+    maxLiftM = Math.max(maxLiftM, car.position.y - baseY);
+  }
+  expect(maxRollDeg).toBeLessThan(3.5);
+  expect(maxLiftM).toBeLessThan(0.04);
+});
