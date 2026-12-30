@@ -420,7 +420,7 @@ export function buildRoadSurface(root: THREE.Group, track: TrackSpline, cover: T
   asphaltGeom.setAttribute('roadWear', new THREE.Float32BufferAttribute(asphaltWear, 3));
   asphaltMesh.name = 'GP asphalt';
   asphaltMesh.receiveShadow = true;
-  const visibleEdges = clipSurface(edgePos, edgeIdx, (x, z) => outsidePit(x, z),
+  const visibleEdges = clipSurface(edgePos, edgeIdx, (x, z) => outsidePit(x, z) - 0.06,
     [{ values: edgeOffsets, size: 1 }]);
   const edgeGeom = new THREE.BufferGeometry();
   edgeGeom.setAttribute('position', new THREE.Float32BufferAttribute(edgePos, 3));
@@ -638,14 +638,16 @@ export function buildRoadSurface(root: THREE.Group, track: TrackSpline, cover: T
         // (never a plain flat plane or straight vertical cut, never overlapping asphalt, and tucked
         // cleanly at the barrier foot so lower rails and Tecpro/tyre rows stay fully visible).
         let bankLift = 0;
-        if (isVerge && bankStrength > 0.001 && pitGap >= PIT_SHOULDER_M) {
-          const pitFade = smoothstep(PIT_SHOULDER_M, PIT_SHOULDER_M + 4.0, pitGap);
+        const nearOpening = track.isPitRoadOpening(wx, wz);
+        if (isVerge && bankStrength > 0.001 && pitGap >= PIT_SHOULDER_M + 1.5 && !nearOpening) {
+          const pitFade = smoothstep(PIT_SHOULDER_M + 1.5, PIT_SHOULDER_M + 5.0, pitGap);
           bankLift = vergeBankLift(distFromGrass, vergeSpan, outer, wx, wz, bankStrength, pitFade);
         }
 
-        const wy = (Math.abs(off) > hw && pitGap < PIT_SHOULDER_M
+        let wy = (Math.abs(off) > hw && pitGap < PIT_SHOULDER_M
           ? track.queryGround(wx, wz, s.s).groundY
           : s.pos.y + (isVerge ? THREE.MathUtils.lerp(bankFrom, bankTo, t) : clamp(off,-hw-2,hw+2)*bank) + bankLift) + TRACK_SURFACE_LIFTS.runoff;
+        if (pitGap < 1.2 || nearOpening) wy -= 0.055 * (1 - smoothstep(0.0, 1.2, pitGap));
         runoffPos.push(wx, wy, wz);
         runoffUvs.push(wx * 0.22, wz * 0.22);
 
@@ -686,7 +688,7 @@ export function buildRoadSurface(root: THREE.Group, track: TrackSpline, cover: T
     }
   }
 
-  const visibleRunoff = clipSurface(runoffPos, runoffIdx, (x, z) => outsidePit(x, z) - 0.75, [
+  const visibleRunoff = clipSurface(runoffPos, runoffIdx, (x, z) => outsidePit(x, z) - 0.95, [
     { values: runoffUvs, size: 2 },
     { values: runoffColors, size: 3 },
     { values: runoffCover, size: 2 },
@@ -1065,7 +1067,10 @@ export function addPitLane(root: THREE.Group, track: TrackSpline, asphaltMap: TH
         const soil = terrain.heightAt(x, z);
         const falloff = THREE.MathUtils.smoothstep(t, 0, 1);
         let y = THREE.MathUtils.lerp(edgeY - 0.10 * t, soil - 0.04, falloff);
-        if (side < 0 && track.pitLane.tightRunoff) {
+        if (side < 0 && track.isPitRoadOpening(x, z)) {
+          // Keep pit shoulders cleanly tucked below the dark merge asphalt apron (zero grey blotch beside attenuator).
+          y -= 0.08;
+        } else if (side < 0 && track.pitLane.tightRunoff) {
           const gp = track.queryVisualGround(x, z);
           const beyondEdge = Math.abs(gp.trackOffset) - track.getSampleAtS(gp.trackS).halfWidth;
           if (gp.surface !== 'pitlane' && beyondEdge < 4.2) {
@@ -1161,7 +1166,7 @@ export function addPitLane(root: THREE.Group, track: TrackSpline, asphaltMap: TH
   // Keep the tiny seam under the GP surface so the two layers cannot flicker.
   const tuckUnderGp = (vertices: number[]) => {
     for (let i = 0; i < vertices.length; i += 3) {
-      vertices[i + 1] -= 0.022 * (1 - smoothstep(-0.035, 0.10, roadEdge(vertices[i], vertices[i + 2])));
+      vertices[i + 1] -= 0.022 * (1 - smoothstep(-0.03, 0.04, roadEdge(vertices[i], vertices[i + 2])));
     }
   };
   // Mirroring the lateral coordinate reverses face winding.
@@ -1176,7 +1181,7 @@ export function addPitLane(root: THREE.Group, track: TrackSpline, asphaltMap: TH
   road.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   road.setIndex(orient(visibleRoad));
   road.computeVertexNormals();
-  const pitMat = new THREE.MeshStandardMaterial({ color: 0xc3c5c4, map: asphaltMap, roughness: 0.92, metalness: 0.0 });
+  const pitMat = new THREE.MeshStandardMaterial({ color: 0xd0d4d8, map: asphaltMap, roughness: 0.90, metalness: 0.0 });
   if (scans.asphalt_pit) Object.assign(pitMat, scans.asphalt_pit).normalScale.setScalar(0.42);
   const pit = new THREE.Mesh(road, pitMat);
   pit.receiveShadow = true;
@@ -1264,32 +1269,34 @@ export function addPitLane(root: THREE.Group, track: TrackSpline, asphaltMap: TH
   concrete.name = 'Spa pit wall';
   concrete.castShadow = concrete.receiveShadow = true;
   root.add(concrete, wallCap);
-  if (venue && sections.length > 0) addPitWallFence(root, sections, venue);
+  if (sections.length > 0) addPitWallFence(root, sections, venue, track.pitSide);
   return { pitMat, apronMat, paintMats: [markings.material, serviceMarkings.material] };
 }
 
 function addPitWallFence(root: THREE.Group, sections: TrackSpline['walls']['pitWallSections'],
-  venue: NonNullable<SpaLandscape['profile']>): void {
-  const boards = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 0.63).rotateY(-Math.PI / 2),
-    new THREE.MeshStandardMaterial({ roughness: 0.78, metalness: 0.0, map: createCircuitSign(venue.id === 'red-bull-ring' ? 'SPIELBERG' :
-      venue.id === 'albert-park' ? 'MELBOURNE' : venue.id === 'buddh' ? 'BUDDH' : venue.name.toUpperCase(), '#e9ebed', venue.accent, 512) }),
-    Math.ceil(sections.length / 3));
+  venue: SpaLandscape['profile'] | undefined, pitSide: -1 | 1): void {
+  const boards = venue
+    ? new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 0.63).rotateY(pitSide > 0 ? -Math.PI / 2 : Math.PI / 2),
+      new THREE.MeshStandardMaterial({ roughness: 0.78, metalness: 0.0, map: createCircuitSign(venue.id === 'red-bull-ring' ? 'SPIELBERG' :
+        venue.id === 'albert-park' ? 'MELBOURNE' : venue.id === 'buddh' ? 'BUDDH' : venue.name.toUpperCase(), '#e9ebed', venue.accent, 512) }),
+      Math.ceil(sections.length / 3))
+    : undefined;
   const part = new THREE.Object3D();
   const points: DebrisPolylinePoint[] = [];
   for (const [i, { center, tangent, length }] of sections.entries()) {
     part.rotation.set(0, Math.atan2(-tangent.x, -tangent.z), 0);
     part.position.set(center.x, center.y, center.z);
-    if (i % 3 === 0) {
-      part.translateX(-PIT_WALL_WIDTH * 0.5 - 0.005);
+    if (boards && i % 3 === 0) {
+      part.translateX(pitSide > 0 ? -PIT_WALL_WIDTH * 0.5 - 0.005 : PIT_WALL_WIDTH * 0.5 + 0.005);
       part.scale.set(1, 1, Math.min(4.1, length * 0.88));
       part.updateMatrix();
       boards.setMatrixAt(i / 3, part.matrix);
     }
     const halfLen = length * 0.5 + 0.0175;
     const hLen = Math.hypot(tangent.x, tangent.z) || 1;
-    // Track faces local -X (boards side); local +X points toward the pit lane so the overhang leans over the track.
-    const outX = -tangent.z / hLen;
-    const outZ = tangent.x / hLen;
+    // Overhang leans strictly toward the main race track regardless of pitSide (-1 left or +1 right).
+    const outX = (-tangent.z / hLen) * pitSide;
+    const outZ = (tangent.x / hLen) * pitSide;
     const wallTopY = center.y + PIT_WALL_HEIGHT / 2 + 0.10;
     const baseY = wallTopY - DEBRIS_UPRIGHT_BASE_Y;
     if (i === 0) {
@@ -1315,8 +1322,10 @@ function addPitWallFence(root: THREE.Group, sections: TrackSpline['walls']['pitW
       centerDepthOffset: 0,
     });
   }
-  boards.receiveShadow = true;
-  root.add(boards);
+  if (boards) {
+    boards.receiveShadow = true;
+    root.add(boards);
+  }
 
   const fenceGroup = buildDebrisBarrierGroup([{ points }], { mode: 'pitwall' });
   if (fenceGroup) root.add(fenceGroup);

@@ -1,7 +1,8 @@
 import { expect, it } from 'vitest';
 import { vec3 } from '../src/core/math';
 import { createMappedCircuit } from '../src/track/mappedCircuits';
-import { getBarrierPosition, isBarrierOpening } from '../src/track/trackWalls';
+import { getBarrierPosition, isBarrierOpening, PIT_WALL_HEIGHT } from '../src/track/trackWalls';
+import { pitDividerSpan } from '../src/track/pitMerges';
 
 it('keeps the back of the barrier moving forward even on the inside of hairpins', () => {
   const tracks = [createMappedCircuit('red-bull-ring'),
@@ -64,4 +65,30 @@ it('keeps the opposing barriers separate through Buddh Turn 3', () => {
     }
   }
   expect(crossings).toEqual([]);
+});
+
+it('connects the pit wall and debris fence end-to-end into both entry and exit crash attenuators', () => {
+  for (const id of ['red-bull-ring', 'albert-park', 'buddh'] as const) {
+    const track = createMappedCircuit(id);
+    const span = pitDividerSpan(track);
+    expect(span, `${id} divider span`).not.toBeNull();
+    const sections = track.walls.pitWallSections;
+    expect(sections.length).toBeGreaterThan(20);
+    const first = sections[0];
+    const last = sections[sections.length - 1];
+    const startPt = {
+      x: first.center.x - first.tangent.x * first.length * 0.5,
+      y: first.center.y - first.tangent.y * first.length * 0.5,
+      z: first.center.z - first.tangent.z * first.length * 0.5,
+    };
+    const endPt = {
+      x: last.center.x + last.tangent.x * last.length * 0.5,
+      y: last.center.y + last.tangent.y * last.length * 0.5,
+      z: last.center.z + last.tangent.z * last.length * 0.5,
+    };
+    expect(Math.hypot(startPt.x - span!.entry.wallAnchor.x, startPt.z - span!.entry.wallAnchor.z)).toBeLessThan(0.2);
+    expect(Math.hypot(endPt.x - span!.exit.wallAnchor.x, endPt.z - span!.exit.wallAnchor.z)).toBeLessThan(0.2);
+    expect(Math.abs(startPt.y - (span!.entry.wallAnchor.y + PIT_WALL_HEIGHT / 2))).toBeLessThan(0.15);
+    expect(Math.abs(endPt.y - (span!.exit.wallAnchor.y + PIT_WALL_HEIGHT / 2))).toBeLessThan(0.15);
+  }
 });

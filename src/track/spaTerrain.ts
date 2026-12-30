@@ -96,6 +96,7 @@ export function buildSpaTerrain(landscape: SpaLandscape, detail: THREE.Texture, 
   const normals = new THREE.Vector3();
   const pitBounds = new THREE.Box2();
   for (const p of track.pitLane.path ?? []) pitBounds.expandByPoint(new THREE.Vector2(p.x, p.z));
+  if (!pitBounds.isEmpty()) pitBounds.expandByScalar(24);
   pitBounds.expandByScalar(27);
 
   // Precompute a C0-continuous track-cradle engraving delta on the terrain grid so
@@ -184,11 +185,11 @@ export function buildSpaTerrain(landscape: SpaLandscape, detail: THREE.Texture, 
     const edge = pit.distance - width;
     const garage = right ? track.getPitGarageDepth(pit.s) : 0;
     const edgeDistance = edge - garage;
-    if (edgeDistance >= 5.4) return engraved;
+    if (edgeDistance >= 8.5) return engraved;
     const road = track.queryGround(x, z);
-    const rise = Math.max(0, edgeDistance - 1.25) ** 2 * 0.055;
-    const grade = Math.min(engraved, road.groundY - 0.75 + rise);
-    return lerp(grade, engraved, smoothstep(1.25, 5.4, edgeDistance));
+    const rise = Math.max(0, edgeDistance - 2.0) ** 2 * 0.045;
+    const grade = Math.min(engraved, road.groundY - 1.25 + rise);
+    return lerp(grade, engraved, smoothstep(2.0, 8.5, edgeDistance));
   }
   for (let gz = 0; gz < GRID_SIZE - 1; gz += TILE_CELLS) {
     for (let gx = 0; gx < GRID_SIZE - 1; gx += TILE_CELLS) {

@@ -115,7 +115,7 @@ export function kerbLift(profile: KerbProfile, across: number): number {
   const edge = smoothstep(0, .2, across) * (1 - smoothstep(.78, 1, across));
   if (profile === 'flat') return .005 * edge;
   if (profile === 'raised') return (.009 + .108 * smoothstep(.1,.78,across)) * edge;
-  return (.007 + .018 * across) * edge;
+  return (.006 + .016 * across) * edge;
 }
 
 export function kerbSpacing(zone: KerbZone) {
@@ -128,5 +128,5 @@ export function kerbRib(zone: KerbZone, s: number, across: number) {
   const phase = (s - zone.startS) / kerbSpacing(zone);
   const tooth = 1 - Math.abs(2 * (phase - Math.floor(phase)) - 1);
   const edge = smoothstep(0, .26, across) * (1 - smoothstep(.7, 1, across));
-  return edge * (zone.profile === 'raised' ? .028 : .024) * smoothstep(.12, .95, tooth);
+  return edge * (zone.profile === 'raised' ? .026 : .022) * smoothstep(.12, .95, tooth);
 }

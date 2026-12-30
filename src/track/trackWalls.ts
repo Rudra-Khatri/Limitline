@@ -6,6 +6,7 @@ import {
 } from '../physics/carCollision';
 import type { TrackSamplePoint, TrackSpline } from './trackSpline';
 import type { CircuitWall } from './circuitSurface';
+import { pitDividerSpan } from './pitMerges';
 
 export const BARRIER_SAMPLE_STEP = 1;
 export const PIT_WALL_WIDTH = 0.46;
@@ -98,23 +99,89 @@ export class TrackWalls {
     if (!pitLane.path || !pitLane.wall) return;
     const wall = pitLane.wall;
     const pitSide = pitLane.lateralOffset < 0 ? -1 : 1;
-    const wallLength = wall.beforeFinish + wall.afterFinish;
-    const count = Math.ceil(wallLength / 2.5);
-    const spacing = wallLength / count;
-    const edge = (distance: number) => {
-      const station = track.getInterpolatedAtS((wall.centerS ?? 0) + distance - wall.beforeFinish);
-      const offset = pitSide * (station.sample.halfWidth + wall.shoulderM);
-      return vec3(station.pos.x + station.right.x * offset,
-        station.pos.y + offset * Math.sin(station.sample.bankingRad),
-        station.pos.z + station.right.z * offset);
+    const total = track.totalLength;
+    const wrapFwd = (from: number, to: number) => ((to - from) % total + total) % total;
+    const centerS = wall.centerS ?? 0;
+    const wallStartS = ((centerS - wall.beforeFinish) % total + total) % total;
+    const wallLenAuthored = wall.beforeFinish + wall.afterFinish;
+    const wallEndS = (wallStartS + wallLenAuthored) % total;
+    const span = pitDividerSpan(track);
+
+    const wallPts: Vec3[] = [];
+    const safeOffset = (s: number, targetShoulder: number): Vec3 => {
+      const station = track.getInterpolatedAtS(s);
+      const hw = station.sample.halfWidth;
+      let off = targetShoulder;
+      // Keep the separating pit wall strictly clear of the pit fast lane on entry/exit curves.
+      const probe = track.getPitLocation(
+        station.pos.x + station.right.x * pitSide * (hw + off),
+        station.pos.z + station.right.z * pitSide * (hw + off),
+      );
+      if (probe && probe.distance < track.getPitLaneHalfWidth(probe.s) + 0.58) {
+        const pitInner = track.getPitStation(probe.s, -pitSide * track.getPitLaneHalfWidth(probe.s));
+        if (pitInner) {
+          const innerOff = pitSide * ((pitInner.position.x - station.pos.x) * station.right.x
+            + (pitInner.position.z - station.pos.z) * station.right.z) - hw;
+          if (innerOff > 1.05) off = clamp(innerOff * 0.5, 0.55, targetShoulder);
+        }
+      }
+      const signed = pitSide * (hw + off);
+      return vec3(
+        station.pos.x + station.right.x * signed,
+        station.pos.y + signed * Math.sin(station.sample.bankingRad),
+        station.pos.z + station.right.z * signed,
+      );
     };
-    let start = edge(0);
-    for (let i = 1; i <= count; i++) {
-      const end = edge(i * spacing);
+
+    if (span) {
+      const signedFwd = (from: number, to: number) => {
+        const d = wrapFwd(from, to);
+        return d > total * 0.5 ? d - total : d;
+      };
+      const entryLead = signedFwd(span.entry.mainS, wallStartS);
+      const exitTail = signedFwd(wallEndS, span.exit.mainS);
+      const sampleSpan = (len: number, fromOff: number, toOff: number, originS: number, skipFirst: boolean) => {
+        const steps = Math.max(1, Math.ceil(len / 2.5));
+        for (let i = skipFirst ? 1 : 0; i <= steps; i++) {
+          const t = i / steps;
+          const off = fromOff + (toOff - fromOff) * smoothstep(0, 1, t);
+          wallPts.push(safeOffset(originS + len * t, off));
+        }
+      };
+
+      const trimmedStart = entryLead < 0 ? Math.min(wallLenAuthored, -entryLead) : 0;
+      const trimmedEnd = exitTail < 0 ? Math.max(trimmedStart, wallLenAuthored + exitTail) : wallLenAuthored;
+      wallPts.push(vec3(span.entry.wallAnchor.x, span.entry.wallAnchor.y, span.entry.wallAnchor.z));
+      if (entryLead > 0.2 && entryLead < total * 0.35) {
+        sampleSpan(entryLead, span.entry.shoulderOffset, wall.shoulderM, span.entry.mainS, true);
+      }
+      const midLen = Math.max(0, trimmedEnd - trimmedStart);
+      if (midLen > 0.2) {
+        const authoredSteps = Math.max(1, Math.ceil(midLen / 2.5));
+        for (let i = 1; i <= authoredSteps; i++) {
+          const d = trimmedStart + (midLen * i) / authoredSteps;
+          wallPts.push(safeOffset(wallStartS + d, wall.shoulderM));
+        }
+      }
+      if (exitTail > 0.2 && exitTail < total * 0.35) {
+        sampleSpan(exitTail, wall.shoulderM, span.exit.shoulderOffset, wallEndS, true);
+      }
+      wallPts.push(vec3(span.exit.wallAnchor.x, span.exit.wallAnchor.y, span.exit.wallAnchor.z));
+    } else {
+      const count = Math.ceil(wallLenAuthored / 2.5);
+      for (let i = 0; i <= count; i++) {
+        wallPts.push(safeOffset(wallStartS + (wallLenAuthored * i) / count, wall.shoulderM));
+      }
+    }
+
+    for (let i = 1; i < wallPts.length; i++) {
+      const start = wallPts[i - 1];
+      const end = wallPts[i];
       const dx = end.x - start.x;
       const dy = end.y - start.y;
       const dz = end.z - start.z;
       const length = Math.hypot(dx, dy, dz);
+      if (length < 0.05) continue;
       this.pitWallSections.push({
         center: vec3((start.x + end.x) * 0.5, (start.y + end.y) * 0.5 + PIT_WALL_HEIGHT / 2,
           (start.z + end.z) * 0.5),
@@ -122,7 +189,6 @@ export class TrackWalls {
         length: length + 0.045,
       });
       this.addSegment(start, end, (PIT_WALL_WIDTH + 0.07) / 2, PIT_WALL_HEIGHT + 0.10);
-      start = end;
     }
     // Wrap the outer shoulder on either side of the garages. A run ends
     // before the main road or another part of the lane crosses its path.

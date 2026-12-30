@@ -39,13 +39,23 @@ export function buildVergeFill(
         turfDir.push(sample.tangent.x, sample.tangent.z);
       }
       const a = base + i * 3, b = base + ((i + 1) % count) * 3;
+      const inPit = (idx: number) => {
+        const px = positions[idx * 3], pz = positions[idx * 3 + 2];
+        const pit = track.getPitLocation(px, pz);
+        return Boolean(pit && pit.distance <= track.getPitApronWidth(pit.s) + track.getPitGarageDepth(pit.s) + 2.2)
+          || track.isPitRoadOpening(px, pz);
+      };
       for (const col of [0, 1]) {
         const c = a + col, d = b + col;
-        const x = positions[c * 3], z = positions[c * 3 + 2];
         // Avoid draping a shoulder curtain down across grade-separated overpasses (e.g. Suzuka crossover).
         if (Math.abs(positions[c * 3 + 1] - positions[(a + 2) * 3 + 1]) > 6.5) continue;
-        const pit = track.getPitLocation(x, z);
-        if (pit && pit.distance <= track.getPitApronWidth(pit.s) + track.getPitGarageDepth(pit.s) + 1) continue;
+        // Reject any quad that touches the pit corridor on ANY corner or midpoint so green turf never pokes through pit tarmac.
+        if (inPit(c) || inPit(c + 1) || inPit(d) || inPit(d + 1)) continue;
+        const mx = (positions[c * 3] + positions[(d + 1) * 3]) * 0.5;
+        const mz = (positions[c * 3 + 2] + positions[(d + 1) * 3 + 2]) * 0.5;
+        const midPit = track.getPitLocation(mx, mz);
+        if (midPit && midPit.distance <= track.getPitApronWidth(midPit.s) + track.getPitGarageDepth(midPit.s) + 2.2) continue;
+        if (track.isPitRoadOpening(mx, mz)) continue;
         if (side > 0) indices.push(c, d + 1, d, c, c + 1, d + 1);
         else indices.push(c, d, d + 1, c, d + 1, c + 1);
       }

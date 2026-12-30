@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { clamp, smoothstep } from '../core/math';
 import type { Vec3 } from '../core/types';
+import { scans } from '../graphics/realSurfaces';
 import { getCircuitProfile } from './circuitProfiles';
 import { TRACK_SURFACE_LIFTS, type TrackSpline } from './trackSpline';
 
@@ -14,10 +15,29 @@ export interface MergeSection {
   mainS: number;
 }
 
+export interface DividerEndpoint {
+  station: number;
+  mainS: number;
+  gap: number;
+  center: Vec3;     // exact center of the yellow/black crash attenuator
+  wallAnchor: Vec3; // exact rear frame point where concrete pit wall + debris fence plug in
+  yaw: number;
+  length: number;
+  width: number;
+  shoulderOffset: number; // lateral distance from main-track outer edge (positive toward pit lane)
+}
+
+export interface PitDividerSpan {
+  entry: DividerEndpoint;
+  exit: DividerEndpoint;
+  pitSide: -1 | 1;
+}
+
 const mergeCache = new WeakMap<TrackSpline, MergeSection[][]>();
 const MAX_GORE_GAP = 4.55;
-const GORE_KERB_START_GAP = 0.34;
+const GORE_KERB_START_GAP = 0.62;
 const BORDER_LINE_W = 0.16;
+const ATTEN_MIN_GAP = 1.55;
 
 type Pt2 = [number, number];
 
@@ -276,6 +296,67 @@ function interpolateRow(run: MergeSection[], targetS: number): MergeSection {
   };
 }
 
+function computeEndpoint(run: MergeSection[], isEntry: boolean): DividerEndpoint | null {
+  const goreRows = run.filter(row => row.gap >= GORE_KERB_START_GAP);
+  if (goreRows.length < 3) return null;
+  const maxGap = Math.max(...goreRows.map(r => r.gap));
+  if (maxGap < 1.05) return null;
+  const ordered = isEntry ? goreRows : goreRows.slice().reverse();
+  const tipRow = ordered[0];
+  const baseRow = ordered[ordered.length - 1];
+  const islandLength = Math.abs(baseRow.station - tipRow.station);
+  if (islandLength < 3.0) return null;
+  const tipCandidate = ordered.find(row => row.gap >= 0.92) ?? ordered.find(row => row.gap >= 0.62) ?? tipRow;
+  const attenRow = ordered
+    .slice()
+    .reverse()
+    .find(row => row.gap >= ATTEN_MIN_GAP && Math.abs(row.station - tipCandidate.station) >= 3.0);
+  if (!attenRow) return null;
+
+  const baseLift = TRACK_SURFACE_LIFTS.asphalt;
+  const centerArr = pointOnRow(attenRow, 0.5, baseLift);
+  const aheadRow = interpolateRow(
+    goreRows,
+    clamp(attenRow.station + (isEntry ? -1.4 : 1.4), goreRows[0].station, goreRows.at(-1)!.station),
+  );
+  const aheadArr = pointOnRow(aheadRow, 0.5, baseLift);
+  const dx = aheadArr[0] - centerArr[0];
+  const dz = aheadArr[2] - centerArr[2];
+  const dLen = Math.hypot(dx, dz) || 1;
+  const yaw = Math.atan2(-dx, -dz);
+  const length = clamp(Math.min(2.6, islandLength * 0.28), 1.4, 2.8);
+  // Concrete pit wall + debris fence plugs squarely into the flat steel back of the crash cushion.
+  const backOffset = length * 0.45 + 0.02;
+  const bx = -(dx / dLen);
+  const bz = -(dz / dLen);
+  return {
+    station: attenRow.station,
+    mainS: attenRow.mainS,
+    gap: attenRow.gap,
+    center: { x: centerArr[0], y: centerArr[1], z: centerArr[2] },
+    wallAnchor: { x: centerArr[0] + bx * backOffset, y: centerArr[1], z: centerArr[2] + bz * backOffset },
+    yaw,
+    length,
+    width: attenRow.gap,
+    shoulderOffset: Math.max(0.55, attenRow.gap * 0.5),
+  };
+}
+
+/**
+ * Returns the exact shared entry & exit crash-attenuator endpoints so the
+ * concrete pit wall + FIA debris fence plugs seamlessly into both cushions.
+ */
+export function pitDividerSpan(track: TrackSpline): PitDividerSpan | null {
+  const runs = pitMergeSections(track);
+  const entryRun = runs.find(r => r[0]?.zone === 'entry');
+  const exitRun = runs.find(r => r[0]?.zone === 'exit');
+  if (!entryRun || !exitRun) return null;
+  const entry = computeEndpoint(entryRun, true);
+  const exit = computeEndpoint(exitRun, false);
+  if (!entry || !exit) return null;
+  return { entry, exit, pitSide: entryRun[0].pitSide };
+}
+
 function pointOnRow(row: MergeSection, t: number, lift: number): [number, number, number] {
   return [
     THREE.MathUtils.lerp(row.left.x, row.right.x, t),
@@ -502,12 +583,12 @@ export function buildPitMergePaint(track: TrackSpline, preview = false, venueId?
         [bL[0], b.left.y + baseLift, bL[1]],
       );
 
-      // Both roads already have a white edge. Only close the small
-      // unpainted triangle between them where the two strokes meet.
-      const join = (row: MergeSection) => Math.min(1, Math.max(0, (0.42-row.gap)/0.26));
+      // Both roads already have a white edge. Close only the narrow V-tip
+      // cleanly into one crisp white apex so the two strokes never split apart.
+      const join = (row: MergeSection) => clamp((0.44 - row.gap) / 0.28, 0, 1);
       if (join(a) || join(b)) {
-        pushUpQuad(blendPos, pointOnRow(a, 1-join(a), paintLift), pointOnRow(a, 1, paintLift),
-          pointOnRow(b, 1, paintLift), pointOnRow(b, 1-join(b), paintLift));
+        pushUpQuad(blendPos, pointOnRow(a, 1 - join(a), paintLift), pointOnRow(a, 1, paintLift),
+          pointOnRow(b, 1, paintLift), pointOnRow(b, 1 - join(b), paintLift));
       }
     }
 
@@ -525,13 +606,14 @@ export function buildPitMergePaint(track: TrackSpline, preview = false, venueId?
     if (islandLength < 3.0) continue;
 
     const stripeLen = 1.4;
-    // Kerb sits flush just inside the white border line and tapers cleanly to 0 at the tip.
-    const kerbOffsetFromEdge = (row: MergeSection) => Math.min(BORDER_LINE_W - 0.01, row.gap * 0.25);
+    // Place the red/white V-kerbs strictly INSIDE both white border lines (0.16m line + 0.08m clean gap)
+    // so red kerb paint never bleeds onto or breaks the crisp white edge lines.
+    const kerbOffsetFromEdge = (row: MergeSection) => Math.min(BORDER_LINE_W + 0.08, row.gap * 0.30);
     const kerbWidthAt = (row: MergeSection) => {
       const avail = Math.max(0, row.gap - 2 * kerbOffsetFromEdge(row));
       const distFromTip = Math.abs(row.station - tipRow.station);
       const taper = smoothstep(0, Math.min(2.6, islandLength * 0.28), distFromTip);
-      return Math.min(avail * 0.44, clamp(row.gap * 0.16, 0.08, 0.34) * (0.25 + 0.75 * taper));
+      return Math.min(avail * 0.46, clamp(row.gap * 0.16, 0.06, 0.32) * (0.25 + 0.75 * taper));
     };
     const kerbHeightAt = (row: MergeSection) => {
       const distFromTip = Math.abs(row.station - tipRow.station);
@@ -716,26 +798,12 @@ export function buildPitMergePaint(track: TrackSpline, preview = false, venueId?
       }
     }
 
-    const attenRow = ordered
-      .slice()
-      .reverse()
-      .find(row => row.gap >= 1.55 && Math.abs(row.station - tipCandidate.station) >= 3.2);
-    if (attenRow) {
-      const attenCenter = pointOnRow(attenRow, 0.5, baseLift);
-      if (isClearOfBothRoads(attenCenter[0], attenCenter[2], 0.35)) {
-        const aheadRow = interpolateRow(
-          goreRows,
-          clamp(attenRow.station + (isEntry ? -1.4 : 1.4), goreRows[0].station, goreRows.at(-1)!.station),
-        );
-        const aheadPt = pointOnRow(aheadRow, 0.5, baseLift);
-        const dx = aheadPt[0] - attenCenter[0];
-        const dz = aheadPt[2] - attenCenter[2];
-        const yaw = Math.atan2(-dx, -dz);
-        const attenuator = buildImpactAttenuator(attenRow.gap, Math.min(2.6, islandLength * 0.28), hazardTex);
-        attenuator.position.set(attenCenter[0], attenCenter[1], attenCenter[2]);
-        attenuator.rotation.y = yaw;
-        goreIslands.add(attenuator);
-      }
+    const endpoint = computeEndpoint(run, isEntry);
+    if (endpoint && isClearOfBothRoads(endpoint.center.x, endpoint.center.z, 0.35)) {
+      const attenuator = buildImpactAttenuator(endpoint.width, endpoint.length, hazardTex);
+      attenuator.position.set(endpoint.center.x, endpoint.center.y, endpoint.center.z);
+      attenuator.rotation.y = endpoint.yaw;
+      goreIslands.add(attenuator);
     }
   }
 
@@ -760,7 +828,8 @@ export function buildPitMergePaint(track: TrackSpline, preview = false, venueId?
   };
 
   const apronMat = new THREE.MeshStandardMaterial({
-    color: preview ? 0x454b4f : 0x3b3f42,
+    color: preview ? 0x3b4044 : scans.asphalt_track ? 0xb4b8bc : 0x2f3337,
+    ...(scans.asphalt_track && !preview ? { map: scans.asphalt_track.map } : {}),
     roughness: 0.90,
     metalness: 0.0,
     side: THREE.DoubleSide,
