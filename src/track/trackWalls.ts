@@ -29,14 +29,15 @@ export function isBarrierOpening(track: TrackSpline, side: number, position: Vec
     track.inPitWall(trackS);
   if (garageFrontage) return true;
   const pit = track.getPitLocation(position.x, position.z);
-  if (!pit || Math.abs(position.y - pit.y) > 2.8) return false;
-  // Clear the paved apron and garage frontage as well as the fast lane.
-  // The same openings drive the rail mesh and the collision grid.
+  if (!pit || Math.abs(position.y - pit.y) > 3.5) return false;
+  // Clear the paved apron, garage frontage, fast lane, AND outer retaining wall / embankment
+  // footprint so main-track barriers never double up or spill earth ramps across the pit lane.
   const isApronSide = pitSide * pit.offset > 0;
   const width = isApronSide
     ? track.getPitApronWidth(pit.s) + track.getPitGarageDepth(pit.s)
     : track.getPitLaneHalfWidth(pit.s);
-  return pit.distance < width + 1.50;
+  const pad = side === pitSide ? (isApronSide ? 5.6 : 2.8) : 1.50;
+  return pit.distance < width + pad;
 }
 
 interface PitWallSection {
@@ -367,34 +368,61 @@ export class TrackWalls {
       });
       this.addSegment(start, end, (PIT_WALL_WIDTH + 0.07) / 2, PIT_WALL_HEIGHT + 0.10);
     }
-    // Wrap the outer shoulder on either side of the garages. A run ends
-    // before the main road or another part of the lane crosses its path.
+    // Cover the FULL outer shoulder from pit entry mouth to garages and garages to pit exit mouth.
+    // A run ends cleanly only where the pit outer edge joins the main track barrier.
     if (!pitLane.retaining?.length && pitLane.garageRange && pitLane.speedControl) {
-      const [front,back] = pitLane.garageRange;
-      const [limitStart,limitEnd] = pitLane.speedControl;
-      const ranges = pitLane.garageStyle === 'open' ? [[limitStart,limitEnd]] :
-        [[Math.max(10,limitStart-35),front-1],[back+1,Math.min(track.pitLength-10,limitEnd+35)]];
-      for (const [from,to] of ranges) {
-        const steps = Math.ceil((to-from)/1.25);
+      const [front, back] = pitLane.garageRange;
+      const ranges = pitLane.garageStyle === 'open'
+        ? [[2, Math.max(2, track.pitLength - 2)]]
+        : [[2, Math.max(2, front - 1)], [Math.min(track.pitLength - 2, back + 1), Math.max(2, track.pitLength - 2)]];
+      for (const [from, to] of ranges) {
+        const steps = Math.ceil((to - from) / 1.25);
         if (steps < 2) continue;
+        const collected: PitRetainingStation[][] = [];
         let run: PitRetainingStation[] = [];
-        for (let i=0; i<=steps; i++) {
-          const s = from+(to-from)*i/steps;
-          const station = track.getPitStation(s,pitSide*(track.getPitApronWidth(s)+1.85))!;
+        for (let i = 0; i <= steps; i++) {
+          const s = from + (to - from) * i / steps;
+          const station = track.getPitStation(s, pitSide * (track.getPitApronWidth(s) + 1.85))!;
           const position = station.position;
-          const g = track.queryGround(position.x,position.z);
-          if (Math.abs(g.trackOffset) < g.trackHalfWidth+1 || track.getPitPavementEdge(position.x,position.z)<1.15) {
+          const g = track.queryGround(position.x, position.z);
+          if (Math.abs(g.trackOffset) < g.trackHalfWidth + 1.2 || track.getPitPavementEdge(position.x, position.z) < 1.15) {
+            if (run.length >= 2) collected.push(run);
             run = [];
             continue;
           }
-          const previous = run.at(-1);
-          const right = vec3(Math.cos(station.yaw),0,-Math.sin(station.yaw));
-          const height = 0.86 + 0.17*smoothstep(0,5,Math.min(s-from,to-s));
-          if (previous) {
-            if (run.length === 1) this.pitRetainingRuns.push(run);
-            this.addSegment(previous.position,position,PIT_RETAINING_WIDTH/2,height);
+          const right = vec3(Math.cos(station.yaw), 0, -Math.sin(station.yaw));
+          const height = 0.96 + 0.06 * smoothstep(0, 4, Math.min(s - from, to - s));
+          run.push({ position, right, height });
+        }
+        if (run.length >= 2) collected.push(run);
+        for (const r of collected) {
+          // Fair outer retaining wall curves smoothly with pinned endpoints.
+          if (r.length >= 4) {
+            const tmp = r.map(st => vec3(st.position.x, st.position.y, st.position.z));
+            const smoothPass = (k: number) => {
+              for (let i = 1; i < r.length - 1; i++) {
+                const a = r[i - 1].position;
+                const b = r[i].position;
+                const c = r[i + 1].position;
+                tmp[i].x = b.x + k * ((a.x + c.x) * 0.5 - b.x);
+                tmp[i].y = b.y + k * ((a.y + c.y) * 0.5 - b.y);
+                tmp[i].z = b.z + k * ((a.z + c.z) * 0.5 - b.z);
+              }
+              for (let i = 1; i < r.length - 1; i++) {
+                r[i].position.x = tmp[i].x;
+                r[i].position.y = tmp[i].y;
+                r[i].position.z = tmp[i].z;
+              }
+            };
+            for (let p = 0; p < 6; p++) {
+              smoothPass(0.5);
+              smoothPass(-0.47);
+            }
           }
-          run.push({position,right,height});
+          for (let i = 1; i < r.length; i++) {
+            this.addSegment(r[i - 1].position, r[i].position, PIT_RETAINING_WIDTH / 2, (r[i - 1].height + r[i].height) * 0.5);
+          }
+          this.pitRetainingRuns.push(r);
         }
       }
     }

@@ -66,7 +66,7 @@ export interface ClubScenery {
 }
 
 import { clipSurface } from './clipSurface';
-import { buildPitMergePaint } from './pitMerges';
+import { buildPitMergePaint, pitMergeClearance } from './pitMerges';
 import { buildCustomLines, type StudioLine } from './trackLines';
 import { getCircuitProfile } from './circuitProfiles';
 
@@ -113,7 +113,8 @@ export function buildSpaScene(track: TrackSpline, cover: THREE.Texture, landscap
           const wx = s.pos.x + s.right.x * off;
           const wz = s.pos.z + s.right.z * off;
           const pitGap = outsidePit(wx, wz);
-          const pitFade = pitGap < PIT_SHOULDER_M ? 0 : smoothstep(PIT_SHOULDER_M, PIT_SHOULDER_M + 4.0, pitGap);
+          const goreGap = pitMergeClearance(track, wx, wz);
+          const pitFade = pitGap < PIT_SHOULDER_M || goreGap < 3.0 ? 0 : smoothstep(PIT_SHOULDER_M, PIT_SHOULDER_M + 4.0, pitGap);
           const outer = clamp(distFromGrass / Math.max(1.0, maxSpan), 0, 1);
           const lift = vergeBankLift(distFromGrass, Math.max(1.0, maxSpan), outer, wx, wz, bankStrength, pitFade);
           const wy = (pitGap < PIT_SHOULDER_M
@@ -633,13 +634,14 @@ export function buildRoadSurface(root: THREE.Group, track: TrackSpline, cover: T
         const distFromGrass = Math.max(0, distance - apron);
         const outer = clamp(distFromGrass / vergeSpan, 0, 1);
         const pitGap = outsidePit(wx, wz);
+        const goreGap = pitMergeClearance(track, wx, wz);
 
         // Sculpted rolling earth bank: tarmac sits slightly recessed inside natural curved turf
         // (never a plain flat plane or straight vertical cut, never overlapping asphalt, and tucked
         // cleanly at the barrier foot so lower rails and Tecpro/tyre rows stay fully visible).
         let bankLift = 0;
         const nearOpening = track.isPitRoadOpening(wx, wz);
-        if (isVerge && bankStrength > 0.001 && pitGap >= PIT_SHOULDER_M + 1.5 && !nearOpening) {
+        if (isVerge && bankStrength > 0.001 && pitGap >= PIT_SHOULDER_M + 1.5 && !nearOpening && goreGap >= 3.0) {
           const pitFade = smoothstep(PIT_SHOULDER_M + 1.5, PIT_SHOULDER_M + 5.0, pitGap);
           bankLift = vergeBankLift(distFromGrass, vergeSpan, outer, wx, wz, bankStrength, pitFade);
         }
@@ -647,7 +649,9 @@ export function buildRoadSurface(root: THREE.Group, track: TrackSpline, cover: T
         let wy = (Math.abs(off) > hw && pitGap < PIT_SHOULDER_M
           ? track.queryGround(wx, wz, s.s).groundY
           : s.pos.y + (isVerge ? THREE.MathUtils.lerp(bankFrom, bankTo, t) : clamp(off,-hw-2,hw+2)*bank) + bankLift) + TRACK_SURFACE_LIFTS.runoff;
-        if (pitGap < 1.2 || nearOpening) wy -= 0.055 * (1 - smoothstep(0.0, 1.2, pitGap));
+        if (pitGap < 2.2 || nearOpening || goreGap < 1.2) {
+          wy -= 0.08 * (1 - smoothstep(0.0, 2.2, Math.min(pitGap, Math.max(0, goreGap))));
+        }
         runoffPos.push(wx, wy, wz);
         runoffUvs.push(wx * 0.22, wz * 0.22);
 
@@ -688,7 +692,11 @@ export function buildRoadSurface(root: THREE.Group, track: TrackSpline, cover: T
     }
   }
 
-  const visibleRunoff = clipSurface(runoffPos, runoffIdx, (x, z) => outsidePit(x, z) - 0.95, [
+  const visibleRunoff = clipSurface(
+    runoffPos,
+    runoffIdx,
+    (x, z) => Math.min(outsidePit(x, z) - 0.95, pitMergeClearance(track, x, z) - 0.15),
+    [
     { values: runoffUvs, size: 2 },
     { values: runoffColors, size: 3 },
     { values: runoffCover, size: 2 },
@@ -1067,9 +1075,9 @@ export function addPitLane(root: THREE.Group, track: TrackSpline, asphaltMap: TH
         const soil = terrain.heightAt(x, z);
         const falloff = THREE.MathUtils.smoothstep(t, 0, 1);
         let y = THREE.MathUtils.lerp(edgeY - 0.10 * t, soil - 0.04, falloff);
-        if (side < 0 && track.isPitRoadOpening(x, z)) {
+        if (side < 0 && (track.isPitRoadOpening(x, z) || pitMergeClearance(track, x, z) < 1.2)) {
           // Keep pit shoulders cleanly tucked below the dark merge asphalt apron (zero grey blotch beside attenuator).
-          y -= 0.08;
+          y -= 0.14;
         } else if (side < 0 && track.pitLane.tightRunoff) {
           const gp = track.queryVisualGround(x, z);
           const beyondEdge = Math.abs(gp.trackOffset) - track.getSampleAtS(gp.trackS).halfWidth;
@@ -1247,7 +1255,7 @@ export function addPitLane(root: THREE.Group, track: TrackSpline, asphaltMap: TH
     mesh.receiveShadow = true;
   }
   root.add(shoulders, pit, apron, markings, serviceMarkings, blendLine, entryArrows);
-  addPitRetainingWalls(root,track);
+  addPitRetainingWalls(root, track, terrain.heightAt);
   const stations = track.walls.pitWallStations;
   if (stations.length >= 2) {
     addCurvedPitWall(root, stations);
@@ -1434,7 +1442,7 @@ function addPitWallFence(root: THREE.Group, stations: TrackSpline['walls']['pitW
   if (fenceGroup) root.add(fenceGroup);
 }
 
-function addPitRetainingWalls(root:THREE.Group, track:TrackSpline) {
+function addPitRetainingWalls(root: THREE.Group, track: TrackSpline, terrainHeight?: (x: number, z: number) => number) {
   if (track.walls.pitRetainingRuns.length) {
     const wallPositions: number[] = [];
     const wallColors: number[] = [];
@@ -1446,19 +1454,22 @@ function addPitRetainingWalls(root:THREE.Group, track:TrackSpline) {
       // The coping and wall face have separate normals. Each ring shares its
       // vertices with the next station, so the faces sweep smoothly around the bend.
       const profiles = [
-        { across: [-half, -half + 0.045], bottom: [-0.32, 0], top: [false, true], shade: 0x83877f, ao: [0.68, 1.0] },
-        { across: [-half + 0.045, half - 0.045], bottom: [0, 0], top: [true, true], shade: 0xd4d1c4, ao: [1.0, 1.0] },
-        { across: [half - 0.045, half], bottom: [0, -0.30], top: [true, false], shade: 0x8d9187, ao: [1.0, 0.68] },
+        { across: [-half, -half + 0.045], top: [false, true], shade: 0x83877f, ao: [0.68, 1.0] },
+        { across: [-half + 0.045, half - 0.045], top: [true, true], shade: 0xd4d1c4, ao: [1.0, 1.0] },
+        { across: [half - 0.045, half], top: [true, false], shade: 0x8d9187, ao: [1.0, 0.68] },
       ];
       for (const profile of profiles) {
         for (const [i, { position, right, height }] of run.entries()) {
           const index = wallPositions.length / 3;
           const seam = i % 10 === 0 ? 0.92 : 1;
+          const groundDrop = terrainHeight
+            ? Math.min(-0.65, terrainHeight(position.x, position.z) - 0.45 - position.y)
+            : -0.65;
           for (let side = 0; side < 2; side++) {
             const across = profile.across[side];
             const contactAo = profile.ao[side] * seam;
             color.setHex(profile.shade).multiplyScalar(contactAo);
-            wallPositions.push(position.x + right.x * across, position.y + (profile.top[side] ? height : profile.bottom[side]),
+            wallPositions.push(position.x + right.x * across, position.y + (profile.top[side] ? height : groundDrop),
               position.z + right.z * across);
             color.toArray(wallColors, wallColors.length);
             wallAo.push(contactAo);

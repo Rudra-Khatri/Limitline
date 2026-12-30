@@ -2,7 +2,8 @@ import { expect, it } from 'vitest';
 import { vec3 } from '../src/core/math';
 import { createMappedCircuit } from '../src/track/mappedCircuits';
 import { getBarrierPosition, isBarrierOpening, PIT_WALL_HEIGHT } from '../src/track/trackWalls';
-import { pitDividerSpan } from '../src/track/pitMerges';
+import { pitDividerSpan, pitMergeClearance, pitMergeSections } from '../src/track/pitMerges';
+import { planCircuitBarriers } from '../src/track/barrierPlanner';
 
 it('keeps the back of the barrier moving forward even on the inside of hairpins', () => {
   const tracks = [createMappedCircuit('red-bull-ring'),
@@ -104,5 +105,26 @@ it('connects the pit wall and debris fence end-to-end into both entry and exit c
         expect(pit.distance - track.getPitLaneHalfWidth(pit.s), `${id} pit clearance at ${i}`).toBeGreaterThan(0.3);
       }
     }
+
+    // Outer pit retaining walls run end-to-end (no uncovered entry/exit gaps) and main barriers never enter the pit lane.
+    expect(track.walls.pitRetainingRuns.length).toBeGreaterThanOrEqual(2);
+    const plan = planCircuitBarriers(track, { venueId: id, terrainHeight: () => 0 });
+    for (const side of plan.sides) {
+      for (const st of side.stations) {
+        if (st.open) continue;
+        const pit = track.getPitLocation(st.x, st.z);
+        if (!pit || Math.abs(st.y - pit.y) > 2.5) continue;
+        const w = track.pitSide * pit.offset > 0
+          ? track.getPitApronWidth(pit.s) + track.getPitGarageDepth(pit.s)
+          : track.getPitLaneHalfWidth(pit.s);
+        expect(pit.distance, `${id} barrier inside pit lane at s=${st.s.toFixed(1)}`).toBeGreaterThanOrEqual(w + 2.5);
+      }
+    }
+
+    // V-gore clearance helper marks merge interiors negative so GP runoff & shoulders stay out.
+    const runs = pitMergeSections(track);
+    const wide = runs[0]?.find(r => r.gap > 2.0);
+    expect(wide).toBeDefined();
+    expect(pitMergeClearance(track, (wide!.left.x + wide!.right.x) * 0.5, (wide!.left.z + wide!.right.z) * 0.5)).toBeLessThan(0);
   }
 });

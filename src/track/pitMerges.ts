@@ -34,6 +34,7 @@ export interface PitDividerSpan {
 }
 
 const mergeCache = new WeakMap<TrackSpline, MergeSection[][]>();
+const mergeBoxCache = new WeakMap<TrackSpline, { minX: number; maxX: number; minZ: number; maxZ: number; rows: MergeSection[] }[]>();
 const MAX_GORE_GAP = 4.55;
 const GORE_KERB_START_GAP = 0.62;
 const BORDER_LINE_W = 0.16;
@@ -355,6 +356,67 @@ export function pitDividerSpan(track: TrackSpline): PitDividerSpan | null {
   const exit = computeEndpoint(exitRun, false);
   if (!entry || !exit) return null;
   return { entry, exit, pitSide: entryRun[0].pitSide };
+}
+
+/**
+ * Signed horizontal distance from (x, z) to the pit entry/exit V-gore merge island.
+ * Negative inside the dark merge apron between main-track edge and pit-lane inner edge;
+ * used to clip GP runoff, grass shells, and concrete pit shoulders cleanly out of the gore.
+ */
+export function pitMergeClearance(track: TrackSpline, x: number, z: number): number {
+  const runs = pitMergeSections(track);
+  if (!runs.length) return Infinity;
+  let boxes = mergeBoxCache.get(track);
+  if (!boxes) {
+    boxes = runs.map(rows => {
+      let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+      for (const r of rows) {
+        minX = Math.min(minX, r.left.x, r.right.x);
+        maxX = Math.max(maxX, r.left.x, r.right.x);
+        minZ = Math.min(minZ, r.left.z, r.right.z);
+        maxZ = Math.max(maxZ, r.left.z, r.right.z);
+      }
+      return { minX: minX - 4, maxX: maxX + 4, minZ: minZ - 4, maxZ: maxZ + 4, rows };
+    });
+    mergeBoxCache.set(track, boxes);
+  }
+  let best = Infinity;
+  for (const b of boxes) {
+    if (x < b.minX || x > b.maxX || z < b.minZ || z > b.maxZ) continue;
+    const rows = b.rows;
+    for (let i = 1; i < rows.length; i++) {
+      const a = rows[i - 1];
+      const c = rows[i];
+      const ax = (a.left.x + a.right.x) * 0.5;
+      const az = (a.left.z + a.right.z) * 0.5;
+      const cx = (c.left.x + c.right.x) * 0.5;
+      const cz = (c.left.z + c.right.z) * 0.5;
+      const tx = cx - ax;
+      const tz = cz - az;
+      const segLen2 = tx * tx + tz * tz;
+      const t = segLen2 > 1e-6 ? clamp(((x - ax) * tx + (z - az) * tz) / segLen2, 0, 1) : 0;
+      const lx = a.left.x + (c.left.x - a.left.x) * t;
+      const lz = a.left.z + (c.left.z - a.left.z) * t;
+      const rx = a.right.x + (c.right.x - a.right.x) * t;
+      const rz = a.right.z + (c.right.z - a.right.z) * t;
+      const wx = rx - lx;
+      const wz = rz - lz;
+      const wLen = Math.hypot(wx, wz);
+      if (wLen < 1e-4) {
+        best = Math.min(best, Math.hypot(x - lx, z - lz));
+        continue;
+      }
+      const proj = ((x - lx) * wx + (z - lz) * wz) / wLen;
+      const acrossDist = proj < 0 ? -proj : proj > wLen ? proj - wLen : -Math.min(proj, wLen - proj);
+      const alongDist = Math.abs((x - lx) * (-wz / wLen) + (z - lz) * (wx / wLen));
+      const halfSeg = Math.sqrt(segLen2) * 0.5;
+      const signed = acrossDist <= 0 && alongDist <= halfSeg + 0.35
+        ? Math.max(acrossDist, alongDist - (halfSeg + 0.35))
+        : Math.hypot(Math.max(0, acrossDist), Math.max(0, alongDist - (halfSeg + 0.35)));
+      if (signed < best) best = signed;
+    }
+  }
+  return best;
 }
 
 function pointOnRow(row: MergeSection, t: number, lift: number): [number, number, number] {
