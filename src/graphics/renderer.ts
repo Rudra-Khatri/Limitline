@@ -547,6 +547,7 @@ export class SimRenderer {
       }
       aerialPerspective.uSunDir.value.copy(this.sunAxes.direction);
       aerialPerspective.uScatterStrength.value = 0;
+      aerialPerspective.uAerialStrength.value = 0;
       setPaintLighting({
         keyDir: this.sunAxes.direction,
         keyColor: 0xb2cafa,
@@ -563,8 +564,8 @@ export class SimRenderer {
     this.hemiLight.visible = false;
     this.hemiLight.intensity = 0;
     this.sunLight.color.setHex(golden ? GOLDEN_SUN_COLOR : VALLEY_SUN_COLOR).lerp(OVERCAST_SUN, cloud);
-    this.sunLight.intensity = THREE.MathUtils.lerp(golden ? 4.95 : 4.20, 1.55, cloud);
-    this.foliageLight.setRGB(golden ? 1.24 : 1.10, golden ? 0.98 : 1.16, golden ? 0.66 : 0.86)
+    this.sunLight.intensity = THREE.MathUtils.lerp(golden ? 5.05 : 4.50, 1.55, cloud);
+    this.foliageLight.setRGB(golden ? 1.26 : 1.12, golden ? 0.99 : 1.18, golden ? 0.66 : 0.84)
       .lerp(OVERCAST_SKY, cloud * 0.52);
     this.scene.environment = this.trackEnvironment(golden ? 'golden' : 'day');
     this.scene.environmentIntensity = golden
@@ -582,11 +583,15 @@ export class SimRenderer {
       sunGated: true,
     });
     aerialPerspective.uSunScatter.value.setHex(golden ? 0xffae66 : 0xffe7c6);
-    aerialPerspective.uScatterStrength.value = (golden ? 0.92 : 0.24) * (1 - cloud * 0.85);
+    aerialPerspective.uScatterStrength.value = (golden ? 0.96 : 0.34) * (1 - cloud * 0.85);
+    aerialPerspective.uAerialTint.value.setHex(golden ? 0xd6a6b8 : 0x6ca8eb);
+    aerialPerspective.uAerialStrength.value = (golden ? 0.24 : 0.30) * (1 - cloud * 0.85);
     if (this.scene.fog instanceof THREE.FogExp2) {
       this.trackHaze.setHex(golden ? GOLDEN_HAZE : VALLEY_HAZE).lerp(WET_HAZE, cloud);
       this.scene.fog.color.copy(this.trackHaze);
-      if (day) this.scene.fog.color.copy(day.horizon).lerp(WET_HAZE,cloud);
+      if (day) {
+        this.scene.fog.color.copy(day.horizon).lerp(new THREE.Color(VALLEY_HAZE), 0.28).lerp(WET_HAZE, cloud);
+      }
       const dryHaze = day ? 0.00030 : this.spielberg ? (golden ? 0.00042 : 0.00032) : (golden ? 0.00084 : DRY_HAZE_DENSITY);
       this.scene.fog.density = THREE.MathUtils.lerp(dryHaze, 0.00214, cloud);
       this.sky?.setWeather(this.trackHaze, this.sunAxes.direction, this.sunLight.color, golden, cloud);

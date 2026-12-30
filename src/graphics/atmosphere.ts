@@ -1,11 +1,13 @@
 import * as THREE from 'three';
 import { VALLEY_SUN_DIRECTION } from './valleySky';
 
-/** Shared uniforms for cheap directional sun in-scattering inside scene fog. */
+/** Shared uniforms for cheap directional sun in-scattering & Rayleigh aerial depth. */
 export const aerialPerspective = {
   uSunDir: { value: VALLEY_SUN_DIRECTION.clone() },
   uSunScatter: { value: new THREE.Color(0xffe7c6) },
   uScatterStrength: { value: 0.34 },
+  uAerialTint: { value: new THREE.Color(0x6ca8eb) },
+  uAerialStrength: { value: 0.30 },
 };
 
 export function applyAerialPerspective(shader: THREE.WebGLProgramParametersWithUniforms): void {
@@ -28,6 +30,8 @@ export function applyAerialPerspective(shader: THREE.WebGLProgramParametersWithU
       uniform vec3 uSunDir;
       uniform vec3 uSunScatter;
       uniform float uScatterStrength;
+      uniform vec3 uAerialTint;
+      uniform float uAerialStrength;
     `)
     .replace('#include <fog_fragment>', /* glsl */ `
       #ifdef USE_FOG
@@ -37,6 +41,9 @@ export function applyAerialPerspective(shader: THREE.WebGLProgramParametersWithU
           float fogFactor = smoothstep( fogNear, fogFar, vFogDepth );
         #endif
         vec3 hazeColor = fogColor;
+        if ( uAerialStrength > 0.001 ) {
+          hazeColor = mix( hazeColor, uAerialTint, clamp( fogFactor * 1.15, 0.0, 1.0 ) * uAerialStrength );
+        }
         if ( uScatterStrength > 0.001 ) {
           float sunDot = max( 0.0, dot( normalize( vAtmosphereRay ), uSunDir ) );
           float s2 = sunDot * sunDot;
