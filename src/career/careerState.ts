@@ -1,6 +1,6 @@
 import type { TimeOfDay } from '../core/timeOfDay';
 import { DRIVERS, TEAMS } from '../sim/grid';
-import { eventFor } from '../sim/raceEvents';
+import { eventFor, type RaceEvent } from '../sim/raceEvents';
 import type { EventResult, SessionConfig } from '../sim/simulator';
 import { SESSIONS } from '../sim/weekend';
 import { CIRCUIT_CATALOG } from '../track/mappedCircuits';
@@ -383,7 +383,7 @@ export function getCurrentRound(state: CareerState): CareerRound {
 }
 
 export function getCareerEventId(state: CareerState, round = getCurrentRound(state)): string {
-  return eventFor(round.circuitId, state.carId)?.id ?? eventFor(round.circuitId, 'gt-r')!.id;
+  return eventFor(round.circuitId, state.carId as RaceEvent['car']['id'])?.id ?? eventFor(round.circuitId, 'gt-r')!.id;
 }
 
 export function getCareerDevelopmentLevel(state: Pick<CareerState, 'rd'>): number {
@@ -412,7 +412,7 @@ export function purchaseRdUpgrade(state: CareerState, branchId: RdBranchId): Car
         id: `s${state.season}-rd-${branchId}-${nextLevel}-${state.journal.length}`,
         season: state.season,
         round: state.roundIndex + 1,
-        type: 'rd',
+        type: 'rd' as const,
         headline: `${meta.label} Spec ${nextLevel} fitted`,
         detail: `${TEAMS[state.teamIndex].name} unlocked ${meta.label} level ${nextLevel}/3 for ${cost} RP.`,
       },
@@ -753,7 +753,7 @@ export function advanceCareer(state: CareerState, nextTeamIndex = state.teamInde
         id: `s${nextSeason}-start`,
         season: nextSeason,
         round: 1,
-        type: 'season',
+        type: 'season' as const,
         headline: wonTitle ? `Season ${state.season} World Champion!` : `Season ${state.season} complete (P${finishPos})`,
         detail: `${teamChanged ? `Signed with ${TEAMS[nextTeamIndex].name}` : `Renewed with ${TEAMS[nextTeamIndex].name}`} for Season ${nextSeason}. Target: P${chosenOffer?.targetPosition ?? meta.targetPosition}.`,
       },

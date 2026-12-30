@@ -15,6 +15,7 @@ import {
 } from './hudLayout';
 import { RaceMap } from './raceMap';
 import { controlIcon } from './components/controlIcon';
+import { escapeHtml } from './html';
 import { PHONE_VIEWPORT } from './viewport';
 
 interface HudRefs {
@@ -121,6 +122,7 @@ export class RacingHud {
   private readonly phone = window.matchMedia(PHONE_VIEWPORT);
   private refs: HudRefs | null = null;
   private lastPrompts: ControlPrompts | null = null;
+  private lastRadioKey = '';
   private prefs: HudPreferences = { ...DEFAULT_HUD_PREFERENCES };
   private layout: HudLayoutData = createEmptyHudLayout();
   private layoutEditing = false;
@@ -486,7 +488,20 @@ export class RacingHud {
     r.pitStatus.hidden = !snap.pitAvailable || snap.paused || !snap.pitStatus;
     if (r.pitStatus.textContent !== snap.pitStatus) r.pitStatus.textContent = snap.pitStatus;
     r.radio.hidden = !snap.radio;
-    if (r.radio.textContent !== snap.radio) r.radio.textContent = snap.radio;
+    if (snap.radio) {
+      const priority = snap.radioMeta?.priority ?? 'normal';
+      const speaker = snap.radioMeta?.speaker ?? 'Race Engineer';
+      const radioKey = `${priority}|${speaker}|${snap.radio}`;
+      if (this.lastRadioKey !== radioKey) {
+        this.lastRadioKey = radioKey;
+        r.radio.dataset.priority = priority;
+        r.radio.innerHTML = `<span class="hud-radio-head"><span>${escapeHtml(speaker)}</span><span class="hud-radio-wave" aria-hidden="true"><i></i><i></i><i></i></span></span><span class="hud-radio-text">${escapeHtml(snap.radio)}</span>`;
+      }
+    } else if (this.lastRadioKey) {
+      this.lastRadioKey = '';
+      delete r.radio.dataset.priority;
+      r.radio.textContent = '';
+    }
     if (snap.blueFlag || snap.yellowFlag) {
       r.flagBadge.hidden = false;
       r.flagBadge.textContent = snap.blueFlag ? 'BLUE FLAG' : 'YELLOW FLAG';

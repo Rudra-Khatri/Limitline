@@ -14,6 +14,8 @@ import {
   CAREER_ROUNDS, completeWeekendSession, constructorStandings, createWeekend, getWeekendSession, nextCareerRound,
   SESSIONS, type Weekend,
 } from '../sim/weekend';
+import { CAREER_STORAGE_KEY, completeCareerSession, TEAM_META, type CareerState } from '../career/careerState';
+import { openCareerHub } from './careerHub';
 import { RaceFlow, type RaceFlowEntry } from './raceFlow';
 import { renderLimitlineLogo } from './components/logo';
 import { carPortrait, carTitle } from './components/racePicker';
@@ -73,6 +75,7 @@ export class MainMenuUi {
   private readonly showroomObserver = new ResizeObserver(() => this.updateShowroomFrame());
   private readonly phoneViewport = window.matchMedia(PHONE_VIEWPORT);
   private programme?: Weekend;
+  private activeCareer?: CareerState;
   private endingProgramme = false;
   private closeStudio?: () => void;
   private closePhoto?: () => void;
@@ -116,7 +119,8 @@ export class MainMenuUi {
     if ((programme === 'career' || programme === 'weekend') && url.searchParams.get('drive') !== '1') {
       url.searchParams.delete('programme');
       history.replaceState(null, '', url);
-      void this.openProgramme(programme === 'career');
+      if (programme === 'career') void this.openCareer();
+      else void this.openProgramme(false);
     }
   }
 
@@ -176,7 +180,7 @@ export class MainMenuUi {
       qualifying: 'Qualifying', multiplayer: 'Multiplayer', menu: 'Showroom',
     }[config.mode];
     const title = config.programme
-      ? `${this.programme?.career ? 'Driver Career' : 'Race Weekend'} · ${mode}`
+      ? `${this.activeCareer || this.programme?.career ? 'Driver Career' : 'Race Weekend'} · ${mode}`
       : mode;
     const steps = SESSION_LOADING_STEPS + (this.sim.circuitLoaded ? 0 : CIRCUIT_LOADING_STEPS) + Number(Boolean(room));
     try {
@@ -196,7 +200,14 @@ export class MainMenuUi {
   }
 
   public startProgrammeSession(programme: Weekend, config: SessionConfig, step: LoadingStep): Promise<void> {
+    this.activeCareer = undefined;
     this.programme = programme;
+    return this.beginSession(config, step);
+  }
+
+  public startCareerSession(career: CareerState, config: SessionConfig, step: LoadingStep): Promise<void> {
+    this.programme = undefined;
+    this.activeCareer = career;
     return this.beginSession(config, step);
   }
 
@@ -375,7 +386,7 @@ export class MainMenuUi {
     on('#m-workshop', () => this.openRaceFlow('workshop', 'm-workshop'));
     on('#m-circuits', () => this.openRaceFlow('tracks', 'm-circuits'));
     on('#m-weekend', () => void this.openProgramme(false));
-    on('#m-career', () => void this.openProgramme(true));
+    on('#m-career', () => void this.openCareer());
     on('#m-garage', () => openGarageModal(this.root, this.sim, () => this.renderMenu()));
     on('#m-tools', () => this.openTools());
     on('#m-settings', () => openSettingsModal(this.root, this.sim, this.loading, () => this.renderMenu()));
@@ -513,6 +524,19 @@ export class MainMenuUi {
   }
 
   public async finishProgrammeSession(endTimed = false): Promise<void> {
+    if (this.activeCareer && !this.endingProgramme) {
+      const career = this.activeCareer;
+      const result = this.sim.getEventResults(endTimed);
+      if (!result) return;
+      this.endingProgramme = true;
+      const next = completeCareerSession(career, result);
+      this.activeCareer = undefined;
+      await storage.setKV(CAREER_STORAGE_KEY, next);
+      await this.returnToShowroom();
+      this.endingProgramme = false;
+      void this.openCareer();
+      return;
+    }
     const programme = this.programme;
     if (!programme || this.endingProgramme) return;
     const result = this.sim.getEventResults(endTimed);
@@ -524,6 +548,32 @@ export class MainMenuUi {
     await this.returnToShowroom();
     this.endingProgramme = false;
     await this.openProgramme(programme.career);
+  }
+
+  private async openCareer(): Promise<void> {
+    if (this.loading.busy) return;
+    this.menuEl.inert = true;
+    await openCareerHub({
+      root: this.root,
+      currentEvent: this.sim.event,
+      onClose: () => {
+        this.menuEl.inert = false;
+        this.menuEl.querySelector<HTMLElement>('#m-career')?.focus({ preventScroll: true });
+      },
+      onDriveSession: (state, config, eventId) => {
+        if (eventId !== this.sim.event.id) {
+          this.loadCircuit(eventId, 'career');
+          return;
+        }
+        this.programme = undefined;
+        this.activeCareer = state;
+        const meta = TEAM_META[state.teamIndex];
+        config.radioSpeaker = meta.engineer;
+        config.voiceRadio = state.voiceRadio;
+        config.radioSfx = state.radioSfx;
+        void this.launchSession(config);
+      },
+    });
   }
 
   private async openProgramme(career: boolean): Promise<void> {
@@ -716,8 +766,8 @@ export class MainMenuUi {
           ${online ? '' : '<button id="p-restart" class="btn">Restart Session</button>'}
           ${online ? '' : '<button id="p-camera" class="btn">Adjust Camera</button><button id="p-photo" class="btn">Photo Mode</button><button id="p-video" class="btn">Video Mode</button>'}
           <button id="p-hud" class="btn">Customize HUD</button>
-          ${this.programme && this.sim.sessionConfig.timed ? '<button id="p-finish" class="btn">End timed session</button>' : ''}
-          ${this.programme && this.sim.sessionConfig.mode === 'race' ? '<button id="p-retire" class="btn">Retire car</button>' : ''}
+          ${(this.programme || this.activeCareer) && this.sim.sessionConfig.timed ? '<button id="p-finish" class="btn">End timed session</button>' : ''}
+          ${(this.programme || this.activeCareer) && this.sim.sessionConfig.mode === 'race' ? '<button id="p-retire" class="btn">Retire car</button>' : ''}
           ${!this.sim.isRaceSession && this.sim.sessionConfig.mode !== 'qualifying' ? '<button id="p-garage" class="btn">Car Setup (Garage)</button>' : ''}
           <button id="p-telemetry" class="btn">Telemetry Analyzer</button>
           ${online ? '' : '<button id="p-report" class="btn">Drive Report</button>'}
@@ -806,6 +856,7 @@ export class MainMenuUi {
     this.pauseEl.querySelector('#p-menu')?.addEventListener('click', () => {
       if (this.sim.event.circuit.studio) { this.exitPlaytest(false); return; }
       this.programme = undefined;
+      this.activeCareer = undefined;
       void this.returnToShowroom();
     });
     this.pauseEl.querySelector('#p-editor')?.addEventListener('click', () => this.exitPlaytest(true));

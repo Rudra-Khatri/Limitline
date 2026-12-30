@@ -20,6 +20,8 @@ import {
 import * as THREE from 'three';
 import { AiDriver } from '../ai/aiDriver';
 import { SoundEngine, type PitRadio } from '../audio/soundEngine';
+import { RaceRadioDirector } from '../audio/raceRadio';
+import type { RadioCategory, RadioPriority, RadioTemplateVars } from '../career/radioLibrary';
 import type { ControlPrompts } from '../input/controlPrompts';
 import { clamp, lerp, smoothstep, vec3 } from '../core/math';
 import { storage } from '../core/storage';
@@ -108,6 +110,9 @@ export interface SessionConfig {
   development?: number;
   studioPitTest?: boolean;
   practiceDrive?: 'stock' | 'awd' | 'fwd';
+  radioSpeaker?: string;
+  voiceRadio?: boolean;
+  radioSfx?: boolean;
 }
 
 export const CIRCUIT_LOADING_STEPS = 2;
@@ -164,6 +169,7 @@ export interface SimUiSnapshot {
   pitStatus: string;
   tyreCompound: TyreCompoundId;
   radio: string;
+  radioMeta?: { speaker: string; priority: RadioPriority; category: string };
   timePenalty: number;
   sessionLabel?: string;
   sessionSeconds?: number;
@@ -334,11 +340,14 @@ export class Simulator {
   private playerPit = new PitStop(DEFAULT_TEAM);
   private playerSteward = new RaceSteward();
   private readonly pitCrews = new Map<number, PitCrew>();
+  private readonly radioDirector = new RaceRadioDirector();
   private radioMessage = '';
   private radioUntil = 0;
+  private radioMeta?: { speaker: string; priority: RadioPriority; category: string };
   private pitLift = 0;
   private tyreWarningIssued = false;
   private fuelWarningIssued = false;
+  private lastLapRadioIssued = false;
   private sessionStartedAt = 0;
 
   // Benchmark state
@@ -933,8 +942,15 @@ export class Simulator {
     this.playerSteward = new RaceSteward();
     this.clearPitVisuals();
     this.pitLift = 0;
+    this.radioDirector.resetSession();
+    this.radioDirector.setSpeaker(config.radioSpeaker ?? 'Race Engineer');
+    this.radioDirector.setOptions({
+      voiceEnabled: Boolean(config.voiceRadio),
+      audioEnabled: config.radioSfx ?? Boolean(config.programme),
+    });
     this.radioMessage = '';
-    this.tyreWarningIssued = this.fuelWarningIssued = false;
+    this.radioMeta = undefined;
+    this.tyreWarningIssued = this.fuelWarningIssued = this.lastLapRadioIssued = false;
     this.playerFinishedAt = undefined;
     this.playerDisqualified = false;
     this.playerRetired = false;
@@ -1079,6 +1095,7 @@ export class Simulator {
       this.raceStartPhase = 'racing';
       this.secondsSinceLightsOut = 0;
       this.sessionStartedAt = this.playerPhysics.telemetry.time;
+      this.radioEvent('start', { pos: this.computeStandings().find(s => s.isPlayer)?.position ?? 1 }, { force: true });
     }
     const lit = this.lightsTimer < 0 || this.raceStartPhase === 'racing' ? 0 : Math.min(5, 1 + Math.floor(this.lightsTimer / 0.75));
     this.lightsLit = lit;
@@ -1200,10 +1217,25 @@ export class Simulator {
     this.radio('Box, box.', 'radio-box');
   }
 
-  private radio(message: string, cue?: PitRadio): void {
-    this.radioMessage = message;
-    this.radioUntil = this.playerPhysics.telemetry.time + 7;
+  private radio(message: string, cue?: PitRadio, category: RadioCategory = 'pit-call', priority: RadioPriority = 'high'): void {
+    const active = this.radioDirector.trigger(category, this.playerPhysics.telemetry.time, undefined, {
+      force: true,
+      exactText: message,
+      priority,
+      durationSec: 7,
+    });
+    this.radioMessage = active?.text ?? message;
+    this.radioUntil = active?.untilSec ?? (this.playerPhysics.telemetry.time + 7);
+    this.radioMeta = active ? { speaker: active.speaker, priority: active.priority, category: active.category } : undefined;
     if (cue) this.sound.radioCue(cue);
+  }
+
+  private radioEvent(category: RadioCategory, vars?: RadioTemplateVars, opts?: { force?: boolean; priority?: RadioPriority }): void {
+    const active = this.radioDirector.trigger(category, this.playerPhysics.telemetry.time, vars, opts);
+    if (!active) return;
+    this.radioMessage = active.text;
+    this.radioUntil = active.untilSec;
+    this.radioMeta = { speaker: active.speaker, priority: active.priority, category: active.category };
   }
 
   private applyPitResult(car: VehiclePhysics, visual: DetailedVehicleVisual, pit: PitStop, steward: RaceSteward): void {
@@ -2113,13 +2145,16 @@ export class Simulator {
             !['asphalt', 'rubbered', 'painted', 'pitlane', 'kerb', 'concrete'].includes(w.surface));
           const notice = this.playerSteward.update(dt, out, playerGround.pitLimited ?? false, pt.speedMs,
             this.track.pitLane.speedLimitMs, pt.gear, Boolean(ownerBoost));
-          if (notice) this.radio(notice);
+          if (notice) this.radio(notice, undefined, 'stewards', 'high');
           else if (!this.tyreWarningIssued && pt.wheels.some(wheel => wheel.wear > 0.58)) {
             this.tyreWarningIssued = true;
-            this.radio('Tyre wear is getting high. Box for a fresh set if the balance drops.');
+            this.radioEvent('tyres', { compound: this.playerPhysics.setup.tyreCompound }, { force: true });
           } else if (!this.fuelWarningIssued && this.playerPhysics.powertrain.fuelKg < 2) {
             this.fuelWarningIssued = true;
-            this.radio('Fuel is critical. Lift and coast into the braking zones.');
+            this.radioEvent('fuel', undefined, { force: true });
+          } else if (!this.lastLapRadioIssued && this.timingState.currentLap === this.sessionConfig.raceLaps && this.sessionConfig.raceLaps > 1) {
+            this.lastLapRadioIssued = true;
+            this.radioEvent('finish', { pos: this.computeStandings().find(s => s.isPlayer)?.position ?? 1, lapsLeft: 1 });
           }
         }
         // Determine the first finisher before classifying any lapped cars from this frame.
@@ -2156,7 +2191,19 @@ export class Simulator {
             this.playerFinishedAt = this.timing.progress.crossingMs;
             this.playerDisqualified = this.mode === 'race' && this.sessionConfig.raceLaps > SPRINT_LAPS && !this.playerSteward.tyreRuleMet;
             this.raceStartPhase = 'finished';
-            if (this.playerDisqualified) this.radio('Disqualified. We did not complete the required tyre compounds.');
+            if (this.playerDisqualified) {
+              this.radio('Disqualified. We did not complete the required tyre compounds.', undefined, 'stewards', 'critical');
+            } else {
+              const pos = this.computeStandings().find(s => s.isPlayer)?.position ?? 1;
+              this.radio(
+                pos === 1 ? 'Checkered flag! What a drive — P1, race winner!' :
+                  pos <= 3 ? `Podium finish! P${pos} — mega drive from start to flag!` :
+                    `Checkered flag! P${pos} at the line — great effort today.`,
+                undefined,
+                'finish',
+                'critical',
+              );
+            }
           }
         }
         if (aiCrossing) {
@@ -2463,6 +2510,7 @@ export class Simulator {
       pitStatus: this.getPitStatus(),
       tyreCompound: this.playerPhysics.setup.tyreCompound,
       radio: this.playerPhysics.telemetry.time < this.radioUntil ? this.radioMessage : '',
+      radioMeta: this.playerPhysics.telemetry.time < this.radioUntil ? this.radioMeta : undefined,
       timePenalty: this.playerSteward.timePenalty,
       sessionLabel: this.sessionConfig.timed?.label,
       sessionSeconds: this.sessionConfig.timed ? Math.max(0, this.sessionConfig.timed.seconds -

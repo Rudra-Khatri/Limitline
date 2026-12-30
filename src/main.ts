@@ -14,7 +14,9 @@ import './styles/tyreHud.css';
 import './styles/cameraEditor.css';
 import './styles/gtHud.css';
 import './styles/hudLayout.css';
+import './styles/careerHub.css';
 import { storage } from './core/storage';
+import { CAREER_STORAGE_KEY, getCareerEventId, getCareerSessionConfig, TEAM_META, type CareerState } from './career/careerState';
 import { GamepadUiNavigator } from './input/uiGamepadNav';
 import { CIRCUIT_LOADING_STEPS, SESSION_LOADING_STEPS, Simulator, type SessionConfig } from './sim/simulator';
 import { getRaceEvent, resolveRaceEvent, vehicleStorageKey, type RaceEvent } from './sim/raceEvents';
@@ -159,14 +161,24 @@ async function bootstrap(): Promise<void> {
 
   try {
     const sim = await loader.run(title, steps, async (step) => {
-      const [sim, savedProgramme] = await Promise.all([
+      const [sim, savedCareer, savedProgramme] = await Promise.all([
         Simulator.create(canvas, step, event),
-        autoDrive ? storage.getKV<Weekend>(vehicleStorageKey(programme, event)) : null,
+        autoDrive && programme === 'career' ? storage.getKV<CareerState>(CAREER_STORAGE_KEY) : null,
+        autoDrive && programme === 'weekend' ? storage.getKV<Weekend>(vehicleStorageKey('weekend', event)) : null,
       ]);
+      const careerSession = savedCareer && getCareerEventId(savedCareer) === event.id
+        ? getCareerSessionConfig(savedCareer) : undefined;
+      if (careerSession && savedCareer) {
+        const meta = TEAM_META[savedCareer.teamIndex];
+        careerSession.radioSpeaker = meta.engineer;
+        careerSession.voiceRadio = savedCareer.voiceRadio;
+        careerSession.radioSfx = savedCareer.radioSfx;
+        if (careerSession.mode === 'race') careerSession.tyrePlan = raceStrategy(careerSession.wetness, careerSession.raceLaps);
+      }
       if (savedProgramme) savedProgramme.event = resolveRaceEvent(savedProgramme.event).id;
       const session = savedProgramme?.event === event.id ? getWeekendSession(savedProgramme) : undefined;
       if (session?.mode==='race') session.tyrePlan=raceStrategy(session.wetness,session.raceLaps);
-      if (autoDrive && !session) {
+      if (autoDrive && !session && !careerSession) {
         url.searchParams.delete('drive');
         history.replaceState(null, '', url);
       }
@@ -175,6 +187,11 @@ async function bootstrap(): Promise<void> {
       if (playtest) {
         menu.setMenuVisible(false);
         await sim.startSession({ mode: 'practice', aiCount: 0, aiDifficulty: 0.9, wetness: 0, raceLaps: 3, studioPitTest: pitTest }, step);
+      } else if (savedCareer && careerSession) {
+        await Promise.all([menu.startCareerSession(savedCareer, careerSession, step), document.fonts.ready]);
+        url.searchParams.delete('drive');
+        url.searchParams.delete('programme');
+        history.replaceState(null, '', url);
       } else if (savedProgramme && session) {
         await Promise.all([menu.startProgrammeSession(savedProgramme, session, step), document.fonts.ready]);
         url.searchParams.delete('drive');

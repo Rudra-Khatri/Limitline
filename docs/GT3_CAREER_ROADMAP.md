@@ -31,40 +31,40 @@
 ## Phase 1 — "The Paddock" Career Core, UI, Driver/Helmet Designer & Radio System
 
 ### 1.1 Unique Seeded Career Engine (`src/career/careerState.ts`)
-- [ ] Deterministic PRNG (`mulberry32`) seed generated per career (displayable seed code, e.g. `GT3-8F4A-91C2`).
-- [ ] Selectable championship formats: **Sprint Series (6 rounds)**, **GT3 World Series (12 rounds)**, and **Grand Tour (18 rounds)** built from real `CIRCUIT_CATALOG` venues.
-- [ ] Unique season generation per seed: rotated round order (preserving iconic finale), per-round time-of-day (`daylight` / `golden-hour` / `night`), wetness forecast, sprint vs. endurance distance multiplier, rival driver form ratings, teammate profile, sponsor contract & team principal targets, and designated season rival.
-- [ ] Full 20-driver / 10-team championship tracking: points (`25-18-15-12-10-8-6-4-2-1` + fastest-lap bonus point in top 10), wins, podiums, poles, fastest laps, DNFs, points history, teammate head-to-head comparison.
-- [ ] Multi-round weekend progression: `FP1 → FP2 → FP3 → Q1 → Q2 → Q3 → Grand Prix` with round debrief, realistic AI race-result simulation for non-player/retired outcomes, and seamless transition to next round & next season.
-- [ ] 4-branch GT3 R&D engineering tree (**Aero**, **Powertrain**, **Tyre & Chassis**, **Pit Crew**), funded by session Research Points (`RP`).
-- [ ] Season contract evaluation & next-season seat offers (retain seat, move up to rival works team, or rebuild at midfield team) based on points, objectives, and team principal trust.
-- [ ] Career timeline/journal log capturing signings, poles, podiums, wins, rivalries, R&D breakthroughs, and championship outcomes.
-- [ ] Full persistence via `src/core/storage.ts` + cross-circuit launch URL handoff (`?programme=career&drive=1&event=...`) without disturbing Race Weekend (`src/sim/weekend.ts`).
+- [x] Deterministic PRNG (`mulberry32`) seed generated per career (displayable seed code, e.g. `GT3-8F4A-91C2`).
+- [x] Selectable championship formats: **Sprint Series (6 rounds)**, **GT3 World Series (12 rounds)**, and **Grand Tour (18 rounds)** built from real `CIRCUIT_CATALOG` venues.
+- [x] Unique season generation per seed: rotated round order (preserving iconic finale), per-round time-of-day (`daylight` / `golden-hour` / `night`), wetness forecast, sprint vs. endurance distance multiplier, rival driver form ratings, teammate profile, sponsor contract & team principal targets, and designated season rival.
+- [x] Full 20-driver / 10-team championship tracking: points (`25-18-15-12-10-8-6-4-2-1` + fastest-lap bonus point in top 10), wins, podiums, poles, fastest laps, DNFs, points history, teammate head-to-head comparison.
+- [x] Multi-round weekend progression: `FP1 → FP2 → FP3 → Q1 → Q2 → Q3 → Grand Prix` with round debrief, realistic AI race-result simulation for non-player/retired outcomes, and seamless transition to next round & next season.
+- [x] 4-branch GT3 R&D engineering tree (**Aero**, **Powertrain**, **Tyre & Chassis**, **Pit Crew**), funded by session Research Points (`RP`). *(Note: `Aero` + `Powertrain` + `Chassis` currently feed `SessionConfig.development` front-wing spec; per-branch tyre-wear/pit-gun physics modifiers queued with Phase 2/4.)*
+- [x] Season contract evaluation & next-season seat offers (retain seat, move up to rival works team, or rebuild at midfield team) based on points, objectives, and team principal trust.
+- [x] Career timeline/journal log capturing signings, poles, podiums, wins, rivalries, R&D breakthroughs, and championship outcomes.
+- [x] Full persistence via `src/core/storage.ts` + cross-circuit launch URL handoff (`?programme=career&drive=1&event=...`) without disturbing Race Weekend (`src/sim/weekend.ts`).
 
 ### 1.2 Driver Maker Data Model & Helmet Livery Designer (`src/career/driverProfile.ts`)
-- [ ] Complete driver identity schema: first name, last name, 3-letter broadcast code, racing number (`1–99`), nationality, driving archetype (`Qualifier`, `Tire Whisperer`, `Late Braker`, `Rain Master`, `Ironman`), racing suit primary/accent palette.
-- [ ] **MPFB2-ready facial feature morph schema** (`faceMorphs`: skin tone, age, jaw width, chin length, cheek fullness, nose bridge/width, brow ridge/angle, eye spacing/tilt, lip fullness, hair style/color) mapped explicitly to future MPFB2/MakeHuman CC0 blendshape names *(honestly labeled in UI as prepared for Phase 2 real CC0 GLB head binding)*.
-- [ ] Interactive **Customizable Helmet Livery Designer** with live 2D HTML5 Canvas helmet shell preview (6 classic motorsport patterns: Aero V, Heritage Stripe, Split Carbon, Apex Chevron, Rising Wave, Works Block; metallic/gloss/matte/chrome finishes; primary/secondary/accent colors; visor tint; race number & driver name strip).
-- [ ] Exportable helmet UV/texture canvas generator (`renderHelmetTexture()`) ready to bind directly onto the Phase 2 3D helmet GLB material.
+- [x] Complete driver identity schema: first name, last name, 3-letter broadcast code, racing number (`1–99`), nationality, driving archetype (`Qualifier`, `Tire Whisperer`, `Late Braker`, `Rain Master`, `Ironman`), racing suit primary/accent palette.
+- [x] **MPFB2-ready facial feature morph schema** (`faceMorphs`: skin tone, age, jaw width, chin length, cheek fullness, nose bridge/width, brow ridge/angle, eye spacing/tilt, lip fullness, hair style/color) mapped explicitly to future MPFB2/MakeHuman CC0 blendshape names *(honestly labeled in UI as prepared for Phase 2 real CC0 GLB head binding)*.
+- [x] Interactive **Customizable Helmet Livery Designer** with live 2D HTML5 Canvas helmet shell preview (6 classic motorsport patterns: Aero V, Heritage Stripe, Split Carbon, Apex Chevron, Rising Wave, Works Block; metallic/gloss/matte/chrome finishes; primary/secondary/accent colors; visor tint; race number & driver name strip).
+- [x] Exportable helmet UV/texture canvas generator (`renderHelmetTexture()` / `renderHelmetUvTexture()`) ready to bind directly onto the Phase 2 3D helmet GLB material.
 
 ### 1.3 Authentic GT3 Race-Engineer Radio System (`src/career/radioLibrary.ts`, `src/audio/raceRadio.ts`)
-- [ ] **250+ unique, authentic GT3 race-engineer radio messages** spanning 18 categories: race start & lights out, Turn 1 / lap 1, overtakes, defensive driving, gap deltas, sector/fastest lap, yellow flags & debris, blue flags, weather/rain/crossover, tyre temp/wear/cliff, fuel/lift-and-coast, pit window/box-box/stop complete/pit exit, brake overheat, track limits & penalties, team orders & rivalry, final lap, checkered/podium/win/DNF, and title clincher.
-- [ ] Smart radio scheduler: priority levels (`low` / `normal` / `high` / `critical`), category cooldowns, per-session message deduplication, and dynamic token templating (`{gap}`, `{pos}`, `{lap}`, `{lapsLeft}`, `{driver}`, `{compound}`, `{penalty}`).
-- [ ] Web Audio VHF radio fx engine (`src/audio/raceRadio.ts`): bandpass-filtered mic squelch/beep burst on open & close, subtle static tail, optional Web Speech API engineer voice toggle (off/on, non-blocking, safe fallback when unsupported).
-- [ ] Upgraded F1-style on-screen race-radio subtitle card (`#h-radio`) with engineer badge, animated audio bar, and priority accent (compact on mobile).
-- [ ] Live `Simulator` radio hooks covering lights out, sector/fastest-lap, pit window/box/stop/exit/penalty, tyre/fuel warnings, blue/yellow flag transitions, last lap, checkered/podium/win/DNF, and retirement.
+- [x] **270 unique, authentic GT3 race-engineer radio messages** spanning 18 categories: race start & lights out, Turn 1 / lap 1, overtakes, defensive driving, gap deltas, sector/fastest lap, yellow flags & debris, blue flags, weather/rain/crossover, tyre temp/wear/cliff, fuel/lift-and-coast, pit window/box-box/stop complete/pit exit, brake overheat, track limits & penalties, team orders & rivalry, final lap, checkered/podium/win/DNF, and title clincher.
+- [x] Smart radio scheduler: priority levels (`low` / `normal` / `high` / `critical`), category cooldowns, per-session message deduplication, and dynamic token templating (`{gap}`, `{pos}`, `{lap}`, `{lapsLeft}`, `{driver}`, `{compound}`, `{penalty}`).
+- [x] Web Audio VHF radio fx engine (`src/audio/raceRadio.ts`): bandpass-filtered mic squelch/beep burst on open & close, subtle static tail, optional Web Speech API engineer voice toggle (off/on, non-blocking, safe fallback when unsupported).
+- [x] Upgraded F1-style on-screen race-radio subtitle card (`#h-radio`) with engineer badge, animated audio bar, and priority accent (compact on mobile).
+- [x] Live `Simulator` radio hooks covering lights out, pit request/assist/missed/stop/exit/penalty, tyre/fuel warnings, stewards notices, last lap, checkered/podium/win/DSQ, and retirement. *(Note: overtakes/defense/sector-purple/yellow-blue flag automatic triggers queued next.)*
 
 ### 1.4 EA F1 24/25-Style GT3 Paddock UI (`src/ui/careerHub.ts`, `src/styles/careerHub.css`)
-- [ ] Full-screen broadcast-grade Career Hub triggered from `#m-career` on the Main Menu (leaves `#m-weekend` Race Weekend intact).
-- [ ] **New Career Wizard:** pick Championship Format (6/12/18 rounds), select any of **17 GT3 cars**, pick any of **10 GT3 teams** (principal persona, livery swatches, teammate, target), difficulty, race length, and custom career seed preview (with reroll button).
-- [ ] **6 Responsive Tabs** (desktop sidebar/top-rail, clean horizontal tab rail on mobile):
+- [x] Full-screen broadcast-grade Career Hub triggered from `#m-career` on the Main Menu (leaves `#m-weekend` Race Weekend intact).
+- [x] **New Career Wizard:** pick Championship Format (6/12/18 rounds), select any of **17 GT3 cars**, pick any of **10 GT3 teams** (principal persona, livery swatches, teammate, target), difficulty, race length, and custom career seed preview (with reroll button).
+- [x] **6 Responsive Tabs** (desktop sidebar/top-rail, clean horizontal tab rail on mobile):
   - **Paddock** — Next Weekend hero card, circuit preview canvas, weather/time badges, session stepper (`FP1–Race`), active sponsor & principal objectives, morale/trust meters, rivalry card, live Drive/Advance CTA.
   - **Calendar** — Full season round grid with circuit maps, format tags, time/weather badges, winner/player finish badges.
   - **Standings** — Drivers & Constructors broadcast towers with team color stripes, points/wins/podiums/poles/FL, teammate head-to-head comparison bar.
   - **Driver & Helmet** — Driver identity editor, MPFB2-ready facial morph sliders (clearly marked pending Phase 2 GLB head), live interactive Helmet Livery Designer canvas + preset gallery.
   - **Team & R&D** — Contract summary, principal trust gauge, 4-branch R&D upgrade cards with RP costs and tangible pace/reliability/pit-time labels, end-of-season contract offer selector.
-  - **Comms & History** — Career timeline journal, seed & stats snapshot, searchable 250+ GT3 Radio Bank audition console (with VHF beep + optional TTS preview).
-- [ ] Unit tests in `tests/career.test.ts` validating seeded uniqueness, calendar generation, standings math, R&D/contract transitions, driver/helmet persistence, and 250+ unique radio lines + cooldown/deduplication rules.
+  - **Comms & History** — Career timeline journal, seed & stats snapshot, searchable 270-line GT3 Radio Bank audition console (with VHF beep + optional TTS preview).
+- [x] Unit tests in `tests/career.test.ts` validating seeded uniqueness, calendar generation, standings math, R&D/contract transitions, driver/helmet persistence, and 270 unique radio lines + cooldown/deduplication rules.
 
 ---
 
@@ -122,3 +122,4 @@
 | Date | Commit | Milestone |
 | :--- | :--- | :--- |
 | 2026-12-30 | `6b8a180` | Pre-career baseline locked: smooth curved pit walls, cleared pit corridors, gigantic volumetric forests, Rayleigh alpine haze, baked world/track shadow & AO maps, tamed kerbs & bump stops. |
+| 2026-12-30 | Phase 1 | Shipped **The Paddock** Phase 1 foundation: unique seeded 6/12/18-round GT3 Career engine, 17-car / 10-team selection wizard, 6-tab EA F1 24/25-inspired responsive Career Hub UI, Driver Maker & MPFB2-ready facial morph schema, live Helmet Livery Designer + UV exporter, 270-line GT3 race-engineer radio bank + VHF beep/TTS engine + live HUD radio card. Phase 2 realistic CC0 GLB human models queued next. |
