@@ -53,6 +53,7 @@ image = (
         "rm /tmp/mh_assets.zip",
     )
     .add_local_dir(PROJECT / "scripts" / "blender", remote_path="/opt/scripts", copy=True)
+    .add_local_file(PROJECT / "public" / "assets" / "characters" / "helmet.glb", remote_path="/opt/raw_helmet.glb", copy=True)
 )
 
 
@@ -74,6 +75,14 @@ def forge_all(mode: str = "all") -> dict[str, bytes]:
         if proc.returncode != 0:
             raise RuntimeError(f"{label} failed with exit code {proc.returncode}")
 
+    if mode in ("all", "helmet_ext"):
+        src = Path("/opt/raw_helmet.glb")
+        if src.exists():
+            run_cmd(
+                "Normalize & Render CC0 Base Helmet",
+                ["blender", "--background", "--python", "/opt/scripts/render_and_normalize_helmet.py", "--", str(src), str(out / "helmet.glb"), str(out / "helmet_sheet.png")],
+            )
+
     if mode in ("all", "helmet"):
         run_cmd(
             "Build FIA GT3 Helmet",
@@ -86,16 +95,12 @@ def forge_all(mode: str = "all") -> dict[str, bytes]:
 
     if mode in ("all", "driver"):
         run_cmd(
-            "Build CC0 MPFB2 Driver",
+            "Build CC0 MPFB2 Full-Body Driver",
             ["blender", "--background", "--python", "/opt/scripts/build_mpfb2_driver.py", "--", str(out), "/opt/mpfb_assets"],
         )
         run_cmd(
-            "Render Driver Head 2x2 Cycles Sheet",
-            ["blender", "--background", "--python", "/opt/scripts/render_studio_sheet.py", "--", str(out / "driver_head.glb"), str(out / "driver_head_sheet.png"), "28"],
-        )
-        run_cmd(
             "Render Driver Full 2x2 Cycles Sheet",
-            ["blender", "--background", "--python", "/opt/scripts/render_studio_sheet.py", "--", str(out / "driver_full.glb"), str(out / "driver_full_sheet.png"), "20"],
+            ["blender", "--background", "--python", "/opt/scripts/render_studio_sheet.py", "--", str(out / "driver_full.glb"), str(out / "driver_full_sheet.png"), "24"],
         )
 
     for fn in sorted(out.iterdir()):

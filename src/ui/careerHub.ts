@@ -49,7 +49,7 @@ import {
   type HelmetPatternId,
   type NationalityCode,
 } from '../career/driverProfile';
-import { DriverStage3D, type StageSubject } from '../career/driverStage3d';
+import { DriverStage3D, type DriverCameraPreset, type StageSubject } from '../career/driverStage3d';
 import {
   countRadioMessages,
   formatRadioText,
@@ -68,8 +68,8 @@ import { carPortrait, carTitle, drawCircuitTiles } from './components/racePicker
 import { escapeHtml } from './html';
 import { raceStrategy } from './tyrePlan';
 
-type HubTab = 'paddock' | 'calendar' | 'standings' | 'driver' | 'team' | 'comms';
-type DriverSubTab = 'identity' | 'helmet' | 'face';
+type HubTab = 'paddock' | 'calendar' | 'standings' | 'driver' | 'helmet' | 'team' | 'comms';
+type DriverSubTab = 'identity' | 'face';
 
 export interface CareerHubCallbacks {
   root: HTMLElement;
@@ -104,8 +104,9 @@ export async function openCareerHub(cb: CareerHubCallbacks): Promise<() => void>
   const cars = uniqueCars();
   let state: CareerState | null = await storage.getKV<CareerState>(CAREER_STORAGE_KEY);
   let activeTab: HubTab = 'paddock';
-  let driverSubTab: DriverSubTab = 'helmet';
-  let stageSubject: StageSubject = 'helmet';
+  let driverSubTab: DriverSubTab = 'identity';
+  let driverCamPreset: DriverCameraPreset = 'body';
+  let stageSubject: StageSubject = 'driver';
   let stage3d: DriverStage3D | null = null;
   let stageHost: HTMLDivElement | null = null;
   let stageFallback = false;
@@ -165,10 +166,11 @@ export async function openCareerHub(cb: CareerHubCallbacks): Promise<() => void>
   };
 
   const syncStage = () => {
-    if (!state || activeTab !== 'driver') {
+    if (!state || (activeTab !== 'driver' && activeTab !== 'helmet')) {
       disposeStage();
       return;
     }
+    stageSubject = activeTab === 'helmet' ? 'helmet' : 'driver';
     const mount = backdrop.querySelector<HTMLElement>('#career-stage-mount');
     if (!mount) return;
     if (!stageFallback) {
@@ -181,14 +183,14 @@ export async function openCareerHub(cb: CareerHubCallbacks): Promise<() => void>
             if (closed) return;
             const statusEl = backdrop.querySelector<HTMLElement>('#career-stage-status');
             if (st.loading) {
-              stageStatusText = 'Loading CC0 3D studio…';
+              stageStatusText = st.label ?? 'Loading CC0 3D studio…';
             } else if (st.error) {
               stageFallback = true;
               disposeStage();
               render();
               return;
             } else {
-              stageStatusText = `Drag to orbit 360° · ${st.morphCount ?? 10} live morphs`;
+              stageStatusText = st.label ?? 'Drag to orbit 360°';
             }
             if (statusEl) statusEl.textContent = stageStatusText;
           });
@@ -200,11 +202,12 @@ export async function openCareerHub(cb: CareerHubCallbacks): Promise<() => void>
         if (stageHost.parentElement !== mount) mount.replaceChildren(stageHost);
         stage3d.resize();
         stage3d.setSubject(stageSubject);
+        stage3d.setDriverCameraPreset(driverCamPreset);
         stage3d.applyProfile(state.driver);
       }
       const statusEl = backdrop.querySelector<HTMLElement>('#career-stage-status');
       if (statusEl) statusEl.textContent = stageStatusText;
-    } else {
+    } else if (activeTab === 'helmet') {
       const canvas = backdrop.querySelector<HTMLCanvasElement>('#career-helmet-canvas');
       if (canvas) renderHelmetPreview(canvas, state.driver.helmet, state.driver);
     }
@@ -570,18 +573,15 @@ export async function openCareerHub(cb: CareerHubCallbacks): Promise<() => void>
     return `
       <div class="career-driver-layout">
         <section class="career-panel career-helmet-stage">
-          <h3>
-            <span>${stageSubject === 'driver' ? '3D Driver Studio' : '3D Helmet Studio'}</span>
-            <small>${stageSubject === 'driver' ? 'CC0 MPFB2' : escapeHtml(d.helmet.finish.toUpperCase())}</small>
-          </h3>
-          <div class="career-subtabs">
-            <button type="button" class="career-chip-btn ${stageSubject === 'helmet' ? 'is-active' : ''}" data-stage="helmet">3D Helmet</button>
-            <button type="button" class="career-chip-btn ${stageSubject === 'driver' ? 'is-active' : ''}" data-stage="driver">3D Driver Face</button>
+          <h3><span>Full-Body Driver Studio</span><small>CC0 MPFB2</small></h3>
+          <div id="career-stage-mount" class="career-stage-mount is-tall">
+            ${stageFallback ? `<div class="career-muted" style="padding:24px;text-align:center;">3D WebGL preview unavailable on this device.</div>` : ''}
           </div>
-          <div id="career-stage-mount" class="career-stage-mount">
-            ${stageFallback ? `<canvas id="career-helmet-canvas" class="career-helmet-canvas" width="640" height="480" aria-label="Custom helmet preview"></canvas>` : ''}
+          <div class="career-subtabs" style="justify-content:center;">
+            <button type="button" class="career-chip-btn ${driverCamPreset === 'body' ? 'is-active' : ''}" data-dcam="body">Full Body</button>
+            <button type="button" class="career-chip-btn ${driverCamPreset === 'face' ? 'is-active' : ''}" data-dcam="face">Face Zoom</button>
           </div>
-          <div class="career-muted" id="career-stage-status" style="text-align:center;font-size:11px;">${escapeHtml(stageFallback ? '2D studio preview active' : stageStatusText)}</div>
+          <div class="career-muted" id="career-stage-status" style="text-align:center;font-size:11px;">${escapeHtml(stageStatusText)}</div>
           <div class="career-driver-badge">
             <div>
               <strong style="font-size:15px;">${nat.flag} ${escapeHtml(formatDriverFullName(d))}</strong>
@@ -589,52 +589,15 @@ export async function openCareerHub(cb: CareerHubCallbacks): Promise<() => void>
             </div>
             <span class="career-driver-num">#${d.number}</span>
           </div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            <button type="button" class="btn" id="cd-export-uv" style="flex:1;">Export Helmet UV PNG</button>
-          </div>
-          <p class="career-notice" style="border-left-color:#1ed16d;background:rgba(30,209,109,0.08);color:#c2f8d8;">
-            <strong>Real Non-Procedural CC0 Assets Active:</strong> Realistic MPFB2/MakeHuman driver bust (10 live bilateral facial Shape Keys) + sculpted FIA 8860-2018 GT3 helmet baked in the cloud (zero local Blender load).
-          </p>
         </section>
 
         <section class="career-panel">
           <div class="career-subtabs" role="tablist">
-            <button type="button" class="career-chip-btn ${driverSubTab === 'helmet' ? 'is-active' : ''}" data-dsub="helmet">Helmet Livery</button>
-            <button type="button" class="career-chip-btn ${driverSubTab === 'identity' ? 'is-active' : ''}" data-dsub="identity">Driver Identity</button>
-            <button type="button" class="career-chip-btn ${driverSubTab === 'face' ? 'is-active' : ''}" data-dsub="face">Facial Morphs (MPFB2)</button>
+            <button type="button" class="career-chip-btn ${driverSubTab === 'identity' ? 'is-active' : ''}" data-dsub="identity">Identity &amp; Suit</button>
+            <button type="button" class="career-chip-btn ${driverSubTab === 'face' ? 'is-active' : ''}" data-dsub="face">Facial Morphs</button>
           </div>
 
-          ${driverSubTab === 'helmet' ? `
-            <div class="career-field">Presets</div>
-            <div class="career-subtabs">
-              ${HELMET_PRESETS.map((p, i) => `<button type="button" class="career-chip-btn" data-hpreset="${i}">${escapeHtml(p.label)}</button>`).join('')}
-            </div>
-            <div class="career-field">Pattern</div>
-            <div class="career-subtabs">
-              ${HELMET_PATTERNS.map(p => `<button type="button" class="career-chip-btn" data-hpat="${p.id}" aria-pressed="${d.helmet.pattern === p.id}">${p.label}</button>`).join('')}
-            </div>
-            <div class="career-field">Finish</div>
-            <div class="career-subtabs">
-              ${HELMET_FINISHES.map(f => `<button type="button" class="career-chip-btn" data-hfin="${f.id}" aria-pressed="${d.helmet.finish === f.id}">${f.label}</button>`).join('')}
-            </div>
-            <div class="career-field-grid">
-              <label class="career-field">Primary Color <input type="color" id="hd-primary" value="${d.helmet.primary}"></label>
-              <label class="career-field">Secondary Color <input type="color" id="hd-secondary" value="${d.helmet.secondary}"></label>
-              <label class="career-field">Accent Color <input type="color" id="hd-accent" value="${d.helmet.accent}"></label>
-            </div>
-            <div class="career-field">Visor Tint</div>
-            <div class="career-swatches">
-              ${VISOR_TINTS.map(v => `<button type="button" class="career-swatch" data-visor="${v.color}" title="${v.label}" aria-label="${v.label}" aria-pressed="${d.helmet.visorTint.toLowerCase() === v.color.toLowerCase()}" style="background:${v.color};"></button>`).join('')}
-            </div>
-            <div style="display:flex;gap:14px;flex-wrap:wrap;padding-top:4px;">
-              <label style="display:flex;align-items:center;gap:8px;font-size:12.5px;cursor:pointer;">
-                <input type="checkbox" id="hd-num" ${d.helmet.showNumber ? 'checked' : ''}> Show race number #${d.number}
-              </label>
-              <label style="display:flex;align-items:center;gap:8px;font-size:12.5px;cursor:pointer;">
-                <input type="checkbox" id="hd-name" ${d.helmet.showNameStrip ? 'checked' : ''}> Show brow name strip
-              </label>
-            </div>
-          ` : driverSubTab === 'identity' ? `
+          ${driverSubTab === 'identity' ? `
             <div class="career-field-grid">
               <label class="career-field">First Name <input type="text" id="di-first" maxlength="20" value="${escapeHtml(d.firstName)}"></label>
               <label class="career-field">Last Name <input type="text" id="di-last" maxlength="20" value="${escapeHtml(d.lastName)}"></label>
@@ -655,11 +618,11 @@ export async function openCareerHub(cb: CareerHubCallbacks): Promise<() => void>
                 </button>`).join('')}
             </div>
             <div class="career-field-grid">
-              <label class="career-field">Suit Primary <input type="color" id="di-suit1" value="${d.suitPrimary}"></label>
+              <label class="career-field">Race Suit Color <input type="color" id="di-suit1" value="${d.suitPrimary}"></label>
               <label class="career-field">Suit Accent <input type="color" id="di-suit2" value="${d.suitAccent}"></label>
             </div>
           ` : `
-            <p class="career-muted">Every control persists directly to your career save using exact MakeHuman / MPFB2 CC0 target IDs for realistic rigged GLB binding in Phase 2.</p>
+            <p class="career-muted">Real bilateral MakeHuman / MPFB2 CC0 Shape Keys applied live to the full-body driver. Switching here auto-zooms to the face.</p>
             <div class="career-field-grid">
               <label class="career-field">Hair Style
                 <select id="fm-hair">
@@ -677,6 +640,54 @@ export async function openCareerHub(cb: CareerHubCallbacks): Promise<() => void>
                 </label>`).join('')}
             </div>
           `}
+        </section>
+      </div>`;
+  };
+
+  const renderHelmetTab = (s: CareerState): string => {
+    const d = s.driver;
+    return `
+      <div class="career-driver-layout">
+        <section class="career-panel career-helmet-stage">
+          <h3><span>Helmet Livery Studio</span><small>CC0 BASE · ${escapeHtml(d.helmet.finish.toUpperCase())}</small></h3>
+          <div id="career-stage-mount" class="career-stage-mount">
+            ${stageFallback ? `<canvas id="career-helmet-canvas" class="career-helmet-canvas" width="640" height="480" aria-label="Custom helmet preview"></canvas>` : ''}
+          </div>
+          <div class="career-muted" id="career-stage-status" style="text-align:center;font-size:11px;">${escapeHtml(stageFallback ? '2D preview active' : stageStatusText)}</div>
+          <button type="button" class="btn" id="cd-export-uv">Export Livery UV PNG</button>
+        </section>
+
+        <section class="career-panel">
+          <h3>Customize Livery <small>#${d.number} · ${escapeHtml(d.code)}</small></h3>
+          <div class="career-field">Presets</div>
+          <div class="career-subtabs">
+            ${HELMET_PRESETS.map((p, i) => `<button type="button" class="career-chip-btn" data-hpreset="${i}">${escapeHtml(p.label)}</button>`).join('')}
+          </div>
+          <div class="career-field">Pattern</div>
+          <div class="career-subtabs">
+            ${HELMET_PATTERNS.map(p => `<button type="button" class="career-chip-btn" data-hpat="${p.id}" aria-pressed="${d.helmet.pattern === p.id}">${p.label}</button>`).join('')}
+          </div>
+          <div class="career-field">Shell Finish</div>
+          <div class="career-subtabs">
+            ${HELMET_FINISHES.map(f => `<button type="button" class="career-chip-btn" data-hfin="${f.id}" aria-pressed="${d.helmet.finish === f.id}">${f.label}</button>`).join('')}
+          </div>
+          <div class="career-field-grid">
+            <label class="career-field">Primary Color <input type="color" id="hd-primary" value="${d.helmet.primary}"></label>
+            <label class="career-field">Secondary Color <input type="color" id="hd-secondary" value="${d.helmet.secondary}"></label>
+            <label class="career-field">Accent Color <input type="color" id="hd-accent" value="${d.helmet.accent}"></label>
+          </div>
+          <div class="career-field">Visor Tint</div>
+          <div class="career-swatches">
+            ${VISOR_TINTS.map(v => `<button type="button" class="career-swatch" data-visor="${v.color}" title="${v.label}" aria-label="${v.label}" aria-pressed="${d.helmet.visorTint.toLowerCase() === v.color.toLowerCase()}" style="background:${v.color};"></button>`).join('')}
+          </div>
+          <div style="display:flex;gap:14px;flex-wrap:wrap;padding-top:6px;">
+            <label style="display:flex;align-items:center;gap:8px;font-size:12.5px;cursor:pointer;">
+              <input type="checkbox" id="hd-num" ${d.helmet.showNumber ? 'checked' : ''}> Show race number #${d.number}
+            </label>
+            <label style="display:flex;align-items:center;gap:8px;font-size:12.5px;cursor:pointer;">
+              <input type="checkbox" id="hd-name" ${d.helmet.showNameStrip ? 'checked' : ''}> Show brow name strip
+            </label>
+          </div>
         </section>
       </div>`;
   };
@@ -840,17 +851,19 @@ export async function openCareerHub(cb: CareerHubCallbacks): Promise<() => void>
       ['paddock', 'Paddock'],
       ['calendar', 'Calendar'],
       ['standings', 'Standings'],
-      ['driver', 'Driver & Helmet'],
+      ['driver', 'Driver'],
+      ['helmet', 'Helmet'],
       ['team', 'Team & R&D'],
-      ['comms', 'Comms & History'],
+      ['comms', 'Comms'],
     ];
 
     const bodyHtml = activeTab === 'paddock' ? renderPaddockTab(s)
       : activeTab === 'calendar' ? renderCalendarTab(s)
         : activeTab === 'standings' ? renderStandingsTab(s)
           : activeTab === 'driver' ? renderDriverTab(s)
-            : activeTab === 'team' ? renderTeamTab(s)
-              : renderCommsTab(s);
+            : activeTab === 'helmet' ? renderHelmetTab(s)
+              : activeTab === 'team' ? renderTeamTab(s)
+                : renderCommsTab(s);
 
     backdrop.innerHTML = `
       <div class="career-shell">
@@ -930,18 +943,18 @@ export async function openCareerHub(cb: CareerHubCallbacks): Promise<() => void>
     });
 
     // Driver & Helmet events
-    backdrop.querySelectorAll<HTMLButtonElement>('[data-stage]').forEach(btn => {
+    backdrop.querySelectorAll<HTMLButtonElement>('[data-dcam]').forEach(btn => {
       btn.addEventListener('click', () => {
-        stageSubject = btn.dataset.stage as StageSubject;
-        stage3d?.setSubject(stageSubject);
+        driverCamPreset = btn.dataset.dcam as DriverCameraPreset;
+        stage3d?.setDriverCameraPreset(driverCamPreset);
         render();
       });
     });
     backdrop.querySelectorAll<HTMLButtonElement>('[data-dsub]').forEach(btn => {
       btn.addEventListener('click', () => {
         driverSubTab = btn.dataset.dsub as DriverSubTab;
-        if (driverSubTab === 'face') stageSubject = 'driver';
-        else if (driverSubTab === 'helmet') stageSubject = 'helmet';
+        driverCamPreset = driverSubTab === 'face' ? 'face' : 'body';
+        stage3d?.setDriverCameraPreset(driverCamPreset);
         render();
       });
     });

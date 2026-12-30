@@ -536,6 +536,11 @@
   position: relative;
 }
 
+.career-stage-mount.is-tall {
+  aspect-ratio: 4 / 5;
+  max-height: 520px;
+}
+
 .career-stage-3d {
   width: 100%;
   height: 100%;
