@@ -14,6 +14,7 @@ import { clamp, smoothstep } from '../core/math';
 import { filterCarSpecular } from './specularAntialiasing';
 import type { GraphicsSettings, PerformanceMetrics } from '../core/types';
 import { aerialPerspective } from './atmosphere';
+import { bakedLightingUniforms } from '../track/bakedLighting';
 import { getPaintLighting, setPaintLighting } from './paint';
 import { configureCarKtx2 } from './ktx2';
 import { getProceduralTextures, setProceduralTextureAnisotropy, setTextureAnisotropyLimit } from './textureGenerator';
@@ -78,7 +79,12 @@ export class SimRenderer {
   private playerDepth?: ReturnType<typeof playerShadow>;
   private readonly disabledCasters = new WeakSet<THREE.Object3D>();
   private playerOnly = false;
+  private bakedStaticOnly = false;
   private readonly shadowFocus = new THREE.Vector3();
+
+  public get usesBakedStaticShadows(): boolean {
+    return !this.showroomActive && (this.currentSettings.preset === 'low' || this.bakedStaticOnly);
+  }
 
   public bindShadowCar(mount:THREE.Group, spec:VehiclePhysicalSpec) {
     this.playerDepth = playerShadow(mount,spec);
@@ -86,10 +92,19 @@ export class SimRenderer {
 
   private readonly restrictCaster = (node:THREE.Object3D) => {
     if (!(node instanceof THREE.Mesh) || node.parent === this.playerDepth?.group) return;
-    if (this.playerOnly && node.castShadow) {
+    let inTrackRoot = false;
+    if (this.bakedStaticOnly && !this.showroomActive) {
+      let cur: THREE.Object3D | null = node;
+      while (cur) {
+        if (cur === this.trackRootGroup) { inTrackRoot = true; break; }
+        cur = cur.parent;
+      }
+    }
+    const disable = this.playerOnly || inTrackRoot;
+    if (disable && node.castShadow) {
       this.disabledCasters.add(node);
       node.castShadow = false;
-    } else if (!this.playerOnly && this.disabledCasters.delete(node)) node.castShadow = true;
+    } else if (!disable && this.disabledCasters.delete(node)) node.castShadow = true;
   };
 
   private daySky?: Awaited<ReturnType<typeof loadDaySky>>;
@@ -482,6 +497,8 @@ export class SimRenderer {
       this.scene.environmentIntensity = this.reflectionIntensity() * 1.15;
       this.scene.background = new THREE.Color(SHOWROOM_COLOR);
       this.scene.fog = new THREE.FogExp2(SHOWROOM_COLOR, 0.043);
+      bakedLightingUniforms.uBakeShadowStrength.value = 0;
+      bakedLightingUniforms.uBakeAoStrength.value = 0;
       this.sunLight.color.setHex(0xf0fff5);
       this.sunLight.intensity = 2.8;
       this.sunLight.target.position.set(0, 0, 0);
@@ -548,6 +565,8 @@ export class SimRenderer {
       aerialPerspective.uSunDir.value.copy(this.sunAxes.direction);
       aerialPerspective.uScatterStrength.value = 0;
       aerialPerspective.uAerialStrength.value = 0;
+      bakedLightingUniforms.uBakeShadowStrength.value = 0;
+      bakedLightingUniforms.uBakeAoStrength.value = 0.85;
       setPaintLighting({
         keyDir: this.sunAxes.direction,
         keyColor: 0xb2cafa,
@@ -586,6 +605,8 @@ export class SimRenderer {
     aerialPerspective.uScatterStrength.value = (golden ? 0.96 : 0.34) * (1 - cloud * 0.85);
     aerialPerspective.uAerialTint.value.setHex(golden ? 0xd6a6b8 : 0x6ca8eb);
     aerialPerspective.uAerialStrength.value = (golden ? 0.24 : 0.30) * (1 - cloud * 0.85);
+    bakedLightingUniforms.uBakeShadowStrength.value = THREE.MathUtils.lerp(0.92, 0.14, cloud);
+    bakedLightingUniforms.uBakeAoStrength.value = 0.95;
     if (this.scene.fog instanceof THREE.FogExp2) {
       this.trackHaze.setHex(golden ? GOLDEN_HAZE : VALLEY_HAZE).lerp(WET_HAZE, cloud);
       this.scene.fog.color.copy(this.trackHaze);
@@ -1044,11 +1065,14 @@ export class SimRenderer {
 
     this.camera.fov = this.showroomActive ? SHOWROOM_FOV : settings.fov;
 
-    // Shadows — keep real trackside building, grandstand, gantry, and catch-fence shadows on both Medium & High.
+    // Shadows: Low uses 100% baked static shadows (0 shadow-map cost); Medium uses baked static + live car shadows;
+    // High blends live near-field shadows seamlessly into baked horizon shadows + universal AO.
     const shadowSizes = [0, 512, 1024, 1024, 2048] as const;
     this.playerOnly = false;
     const isHighShadow = !this.showroomActive && settings.preset === 'high';
     const isMediumShadow = !this.showroomActive && settings.preset === 'medium';
+    this.bakedStaticOnly = isMediumShadow;
+    bakedLightingUniforms.uBakeDynRadius.value = isHighShadow ? 50 : 0;
     if (this.playerDepth) this.playerDepth.group.visible = false;
     this.scene.traverse(this.restrictCaster);
     // PCFSoft uses a fixed texel kernel in Three. Tune bias/normalBias for wide 96–124 m frustums with tall buildings.

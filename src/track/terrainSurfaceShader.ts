@@ -4,6 +4,7 @@ import { alpineMeadow } from '../graphics/textureGenerator';
 import * as THREE from 'three';
 import { filterCarSpecular } from '../graphics/specularAntialiasing';
 import { applyAerialPerspective } from '../graphics/atmosphere';
+import { applyBakedWorldLighting } from './bakedLighting';
 import type { SpaLandscape } from './spaTerrain';
 
 export function terrainSurfaceShader(material: THREE.MeshStandardMaterial, landscape: SpaLandscape, detail: THREE.Texture) {
@@ -77,5 +78,6 @@ export function terrainSurfaceShader(material: THREE.MeshStandardMaterial, lands
       `);
     }
     applyAerialPerspective(shader);
+    applyBakedWorldLighting(shader, 'world');
   });
 }

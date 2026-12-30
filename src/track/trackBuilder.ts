@@ -47,7 +47,8 @@ export interface BuiltTrackObjects {
   setWetness: (wetness: number, reflectiveDry?: boolean) => void;
   updateRacingLine: ReturnType<typeof buildRacingLine>['update'];
   racingPreview: ReturnType<typeof buildRacingLine>['preview'];
-  updateFoliageView: (camera: THREE.PerspectiveCamera, timeSec: number, detail: 0 | 1 | 2, compact?: boolean, grassDetail?: 0 | 1 | 2) => void;
+  updateFoliageView: (camera: THREE.PerspectiveCamera, timeSec: number, detail: 0 | 1 | 2, compact?: boolean, grassDetail?: 0 | 1 | 2, skipStaticShadows?: boolean) => void;
+  readonly bakedLighting: BakedLightingHandle;
   readonly layout: TrackLayout;
   dispose: () => void;
   setReleaseLight: (team: number, state: ReleaseLight) => void;
@@ -67,6 +68,9 @@ export interface ClubScenery {
 
 import { clipSurface } from './clipSurface';
 import { buildPitMergePaint, pitMergeClearance } from './pitMerges';
+import { applyBakedWorldLighting, bakeCircuitLighting, type BakedLightingHandle } from './bakedLighting';
+import { extendSurface } from '../graphics/specularAntialiasing';
+import { VALLEY_SUN_DIRECTION } from '../graphics/valleySky';
 import { buildCustomLines, type StudioLine } from './trackLines';
 import { getCircuitProfile } from './circuitProfiles';
 
@@ -208,13 +212,26 @@ export function buildSpaScene(track: TrackSpline, cover: THREE.Texture, landscap
   if (shoulderPaint) asphalt.contacts.receive(shoulderPaint);
   if (apronPaint) asphalt.contacts.receive(apronPaint.material);
   asphalt.contacts.receive(sfStrip.material);
-  if (kerbMat instanceof THREE.MeshStandardMaterial) asphalt.contacts.receive(kerbMat);
+  if (kerbMat instanceof THREE.MeshStandardMaterial) {
+    asphalt.contacts.receive(kerbMat);
+    extendSurface(kerbMat, 'baked-world-v1', s => applyBakedWorldLighting(s, 'world'));
+  }
   asphalt.contacts.receive(runoffMesh.material);
   if (pitMats) {
     asphalt.contacts.receive(pitMats.pitMat);
     asphalt.contacts.receive(pitMats.apronMat);
+    extendSurface(pitMats.pitMat, 'baked-world-v1', s => applyBakedWorldLighting(s, 'world'));
+    extendSurface(pitMats.apronMat, 'baked-world-v1', s => applyBakedWorldLighting(s, 'world'));
+    extendSurface(pitMats.shoulderMat, 'baked-world-v1', s => applyBakedWorldLighting(s, 'world'));
     for (const mat of pitMats.paintMats) asphalt.contacts.receive(mat);
   }
+  const bakedLighting = bakeCircuitLighting(
+    track,
+    terrain.heightAt,
+    sites,
+    [tracksideGroup, pits.group, structure],
+    VALLEY_SUN_DIRECTION,
+  );
   const lighting = circuitLighting(track, asphaltGeom.getAttribute('color') as THREE.BufferAttribute, terrain.heightAt);
   const baseSetNight = lighting.setNight;
   lighting.setNight = (active, gt) => {
@@ -292,21 +309,23 @@ export function buildSpaScene(track: TrackSpline, cover: THREE.Texture, landscap
       }
       if (pitMats) {
         for (const mat of pitMats.paintMats) mat.roughness = 0.76 - 0.45 * film;
-        pitMats.pitMat.color.setHex(0xc3c5c4).multiplyScalar(1 - 0.30 * film);
-        pitMats.apronMat.color.setHex(0xc3c2bb).multiplyScalar(1 - 0.22 * film);
-        pitMats.apronMat.roughness = 0.91 - 0.16 * film;
+        pitMats.pitMat.color.setHex(0xd0d4d8).multiplyScalar(1 - 0.28 * film);
+        pitMats.apronMat.color.setHex(0xc6cacd).multiplyScalar(1 - 0.22 * film);
+        pitMats.apronMat.roughness = 0.90 - 0.16 * film;
       }
     },
     updateRacingLine, racingPreview,
-    updateFoliageView(camera, timeSec, detail, compact = false, grassDetail = detail) {
+    updateFoliageView(camera, timeSec, detail, compact = false, grassDetail = detail, skipStaticShadows = false) {
       asphalt.update(timeSec);
       setTurfTime(timeSec);
-      if (forest?.group.visible) forest.update(camera,detail,!compact,timeSec);
+      if (forest?.group.visible) forest.update(camera, detail, !compact && !skipStaticShadows, timeSec);
       grass.update(camera, timeSec, grassDetail, compact);
       shellGrass?.update(grassDetail, camera.position);
       mappedScenery?.updateDetail(camera, detail, compact);
     },
+    bakedLighting,
     dispose() {
+      bakedLighting.dispose();
       forest?.dispose();
       layout.dispose();
       shellGrass?.dispose();
@@ -1007,7 +1026,7 @@ export function buildStartGantry(track: TrackSpline, name: string, accent: strin
 
 export function addPitLane(root: THREE.Group, track: TrackSpline, asphaltMap: THREE.Texture, concreteMap: THREE.Texture,
   concreteNormalMap: THREE.Texture, terrain: ValleyTerrain, isOccupied?: (x: number, z: number) => boolean,
-  venue?: SpaLandscape['profile']): { pitMat: THREE.MeshStandardMaterial; apronMat: THREE.MeshStandardMaterial; paintMats: THREE.MeshStandardMaterial[] } | undefined {
+  venue?: SpaLandscape['profile']): { pitMat: THREE.MeshStandardMaterial; apronMat: THREE.MeshStandardMaterial; shoulderMat: THREE.MeshStandardMaterial; paintMats: THREE.MeshStandardMaterial[] } | undefined {
   const { path, halfWidth, wall } = track.pitLane;
   if (!path || !halfWidth || !wall) return;
   const positions: number[] = [];
@@ -1020,6 +1039,7 @@ export function addPitLane(root: THREE.Group, track: TrackSpline, asphaltMap: TH
   const boxPositions: number[] = [];
   const boxIndices: number[] = [];
   const shoulderPositions: number[] = [];
+  const shoulderUV: number[] = [];
   const shoulderIndices: number[] = [];
   const apronPositions: number[] = [];
   const apronUV: number[] = [];
@@ -1068,6 +1088,7 @@ export function addPitLane(root: THREE.Group, track: TrackSpline, asphaltMap: TH
     for (const side of [-1, 1]) {
       const near = side * ((side > 0 ? rightWidth : laneWidth) - 0.05);
       addVertex(shoulderPositions, near, -0.013);
+      shoulderUV.push(0, distance * 0.25);
       const edgeY = shoulderPositions.at(-2)!;
       for (const t of [0.16, 0.36, 0.61, 0.82, 1]) {
         const offset = near + side * t * PIT_SHOULDER_M;
@@ -1088,6 +1109,7 @@ export function addPitLane(root: THREE.Group, track: TrackSpline, asphaltMap: TH
           }
         }
         shoulderPositions.push(x, y, z);
+        shoulderUV.push(t * PIT_SHOULDER_M * 0.25, distance * 0.25);
       }
       if (i === 0) continue;
       for (let j = 0; j < 5; j++) {
@@ -1203,7 +1225,7 @@ export function addPitLane(root: THREE.Group, track: TrackSpline, asphaltMap: TH
   apronGeometry.setIndex(orient(visibleApron));
   apronGeometry.computeVertexNormals();
   const apronMat = new THREE.MeshStandardMaterial({
-    color: 0xc3c2bb, map: concreteMap, roughness: 0.90, normalMap: concreteNormalMap, normalScale: new THREE.Vector2(0.85, 0.85),
+    color: 0xc6cacd, map: concreteMap, roughness: 0.90, normalMap: concreteNormalMap, normalScale: new THREE.Vector2(0.85, 0.85),
   });
   if (scans.asphalt_pit) Object.assign(apronMat, scans.asphalt_pit).normalScale.setScalar(0.42);
   const apron = new THREE.Mesh(apronGeometry, apronMat);
@@ -1233,15 +1255,20 @@ export function addPitLane(root: THREE.Group, track: TrackSpline, asphaltMap: TH
   blendLine.name = 'Pit exit blend line';
   const shoulderGeometry = new THREE.BufferGeometry();
   const visibleShoulders = clipSurface(shoulderPositions, shoulderIndices,
-    (x, z) => isOccupied?.(x, z) ? -1 : roadEdge(x, z) + 0.02);
+    (x, z) => isOccupied?.(x, z) ? -1 : roadEdge(x, z) + 0.02, [{ values: shoulderUV, size: 2 }]);
   shoulderGeometry.setAttribute('position', new THREE.Float32BufferAttribute(shoulderPositions, 3));
+  shoulderGeometry.setAttribute('uv', new THREE.Float32BufferAttribute(shoulderUV, 2));
   shoulderGeometry.setIndex(orient(visibleShoulders));
   shoulderGeometry.computeVertexNormals();
-  const shoulders = new THREE.Mesh(shoulderGeometry, new THREE.MeshStandardMaterial({
-    color: 0x777870,
+  const shoulderMat = new THREE.MeshStandardMaterial({
+    color: 0x8a8c84,
+    map: concreteMap,
+    normalMap: concreteNormalMap,
+    normalScale: new THREE.Vector2(0.55, 0.55),
     roughness: 0.94,
     metalness: 0.0,
-  }));
+  });
+  const shoulders = new THREE.Mesh(shoulderGeometry, shoulderMat);
   shoulders.name = 'Pit lane foundations and shoulders';
   shoulders.receiveShadow = true;
   const arrows = new THREE.BufferGeometry();
@@ -1261,7 +1288,7 @@ export function addPitLane(root: THREE.Group, track: TrackSpline, asphaltMap: TH
     addCurvedPitWall(root, stations);
     addPitWallFence(root, stations, venue, track.pitSide);
   }
-  return { pitMat, apronMat, paintMats: [markings.material, serviceMarkings.material] };
+  return { pitMat, apronMat, shoulderMat, paintMats: [markings.material, serviceMarkings.material] };
 }
 
 function addCurvedPitWall(root: THREE.Group, stations: TrackSpline['walls']['pitWallStations']): void {

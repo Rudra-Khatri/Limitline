@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { CarContactShadow } from '../graphics/carContactShadow';
 import { extendSurface, filterCarSpecular } from '../graphics/specularAntialiasing';
 import { applyAerialPerspective } from '../graphics/atmosphere';
+import { applyBakedWorldLighting } from './bakedLighting';
 import { turfTime } from './scannedGround';
 
 const limit = 8;
@@ -296,5 +297,6 @@ export function applyRoadWear(
         }
       `);
     applyAerialPerspective(shader);
+    applyBakedWorldLighting(shader, 'road');
   });
 }

@@ -812,8 +812,8 @@ export class Simulator {
       throw error;
     }
     const updateFoliage = scene.updateFoliageView;
-    scene.updateFoliageView = (camera, time, detail, compact, grassDetail) => {
-      updateFoliage(camera, time, detail, compact, grassDetail);
+    scene.updateFoliageView = (camera, time, detail, compact, grassDetail, skipStaticShadows) => {
+      updateFoliage(camera, time, detail, compact, grassDetail, skipStaticShadows ?? this.renderer.usesBakedStaticShadows);
       updateSectors(camera, detail < 2);
       scene.contacts.update(this.renderer.getTrackRoot(), camera.position,
         this.graphicsSettings.preset === 'low' || this.graphicsSettings.preset === 'medium');
@@ -919,6 +919,7 @@ export class Simulator {
     this.renderer.setShowroomMode(false);
     const time = config.timeOfDay ?? 'daylight';
     this.renderer.setTrackWetness(config.wetness, time);
+    if (time !== 'night') this.trackScene?.bakedLighting.rebake(this.renderer.sunDirection);
     this.trackScene?.lighting.setNight(time === 'night', true);
     this.trackScene?.setWetness(config.wetness, this.reflectiveAsphalt);
     this.ghostVisual.root.visible = false;
