@@ -572,8 +572,8 @@ function splitRunBayStations(samples: SampledRunPoint[], length: number): number
     const here = sampleAt(samples, cursor);
     const ahead = sampleAt(samples, Math.min(length, cursor + 2.0));
     const curv = Math.max(here.curvature, ahead.curvature);
-    // Use ~2.2 m bays around sharp hairpins (R < 50 m) so rigid precast blocks hug the arc tightly.
-    const step = curv > 0.020 ? 2.2 : DEBRIS_BAY_LENGTH;
+    // Use shorter bays on bends so the catch fence wraps smoothly around curves instead of forming polygons.
+    const step = curv > 0.035 ? 1.15 : curv > 0.018 ? 1.75 : curv > 0.008 ? 2.6 : DEBRIS_BAY_LENGTH;
     const rem = length - cursor;
     if (rem <= step * 1.35) {
       if (rem > step * 1.08) {
@@ -657,7 +657,8 @@ export function buildDebrisBarrierGroup(
       if (full) jerseyMatrices.push(bayMat);
       cableMatrices.push(bayMat);
 
-      if (shouldHavePhotographerWindow(b, bayCount)) {
+      const bayChord = Math.hypot(c.x - a.x, c.z - a.z);
+      if (shouldHavePhotographerWindow(b, bayCount) && (!isPitWall || bayChord >= 2.6)) {
         wireWindowMatrices.push(bayMat);
         windowFrameMatrices.push(bayMat);
         turnbuckleMatrices.push(bayMat);

@@ -90,5 +90,19 @@ it('connects the pit wall and debris fence end-to-end into both entry and exit c
     expect(Math.hypot(endPt.x - span!.exit.wallAnchor.x, endPt.z - span!.exit.wallAnchor.z)).toBeLessThan(0.2);
     expect(Math.abs(startPt.y - (span!.entry.wallAnchor.y + PIT_WALL_HEIGHT / 2))).toBeLessThan(0.15);
     expect(Math.abs(endPt.y - (span!.exit.wallAnchor.y + PIT_WALL_HEIGHT / 2))).toBeLessThan(0.15);
+
+    // Every station forms one smooth continuous curve with zero polygonal kinks or pit-lane intrusion.
+    const stations = track.walls.pitWallStations;
+    expect(stations.length).toBeGreaterThan(20);
+    for (let i = 1; i < stations.length; i++) {
+      const a = stations[i - 1].tangent;
+      const b = stations[i].tangent;
+      const dot = Math.max(-1, Math.min(1, a.x * b.x + a.y * b.y + a.z * b.z));
+      expect(Math.acos(dot) * 180 / Math.PI, `${id} kink at ${i}`).toBeLessThan(4.5);
+      const pit = track.getPitLocation(stations[i].position.x, stations[i].position.z);
+      if (pit) {
+        expect(pit.distance - track.getPitLaneHalfWidth(pit.s), `${id} pit clearance at ${i}`).toBeGreaterThan(0.3);
+      }
+    }
   }
 });

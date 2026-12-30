@@ -1248,84 +1248,187 @@ export function addPitLane(root: THREE.Group, track: TrackSpline, asphaltMap: TH
   }
   root.add(shoulders, pit, apron, markings, serviceMarkings, blendLine, entryArrows);
   addPitRetainingWalls(root,track);
-  const sections = track.walls.pitWallSections;
-  const concrete = new THREE.InstancedMesh(new THREE.BoxGeometry(PIT_WALL_WIDTH, PIT_WALL_HEIGHT, 1),
-    new THREE.MeshStandardMaterial({ color: 0xb6b5a7, roughness: 0.82 }), sections.length);
-  const wallCap = new THREE.InstancedMesh(new THREE.BoxGeometry(PIT_WALL_WIDTH + 0.07, 0.12, 1),
-    new THREE.MeshStandardMaterial({ color: 0x40484b, roughness: 0.75 }), sections.length);
-  const transform = new THREE.Object3D();
-  const axis = new THREE.Vector3(0, 0, -1);
-  const tangent = new THREE.Vector3();
-  sections.forEach(({ center, tangent: direction, length }, i) => {
-    transform.position.copy(center);
-    transform.quaternion.setFromUnitVectors(axis, tangent.copy(direction));
-    transform.scale.z = length;
-    transform.updateMatrix();
-    concrete.setMatrixAt(i, transform.matrix);
-    transform.position.y += PIT_WALL_HEIGHT / 2 + 0.04;
-    transform.updateMatrix();
-    wallCap.setMatrixAt(i, transform.matrix);
-  });
-  concrete.name = 'Spa pit wall';
-  concrete.castShadow = concrete.receiveShadow = true;
-  root.add(concrete, wallCap);
-  if (sections.length > 0) addPitWallFence(root, sections, venue, track.pitSide);
+  const stations = track.walls.pitWallStations;
+  if (stations.length >= 2) {
+    addCurvedPitWall(root, stations);
+    addPitWallFence(root, stations, venue, track.pitSide);
+  }
   return { pitMat, apronMat, paintMats: [markings.material, serviceMarkings.material] };
 }
 
-function addPitWallFence(root: THREE.Group, sections: TrackSpline['walls']['pitWallSections'],
+function addCurvedPitWall(root: THREE.Group, stations: TrackSpline['walls']['pitWallStations']): void {
+  const pushFace = (
+    pos: number[], col: number[], idx: number[],
+    a: [number, number, number], b: [number, number, number], c: [number, number, number], d: [number, number, number],
+    c0: THREE.Color, c1: THREE.Color,
+  ) => {
+    const base = pos.length / 3;
+    pos.push(...a, ...b, ...c, ...d);
+    col.push(c0.r, c0.g, c0.b, c0.r, c0.g, c0.b, c1.r, c1.g, c1.b, c1.r, c1.g, c1.b);
+    idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  };
+
+  const buildSwept = (
+    name: string,
+    baseHex: number,
+    roughness: number,
+    strips: readonly {
+      aOff: number; bOff: number;
+      aY: number; bY: number;
+      aoA: number; aoB: number;
+      flip: boolean;
+      shade: number;
+    }[],
+    endCaps: { halfW: number; botY: number; topY: number; shade: number },
+  ): THREE.Mesh => {
+    const pos: number[] = [];
+    const col: number[] = [];
+    const idx: number[] = [];
+    const cA = new THREE.Color();
+    const cB = new THREE.Color();
+    let dist = 0;
+    const dists: number[] = [0];
+    for (let i = 1; i < stations.length; i++) {
+      const p = stations[i - 1].position;
+      const q = stations[i].position;
+      dist += Math.hypot(q.x - p.x, q.y - p.y, q.z - p.z);
+      dists.push(dist);
+    }
+
+    for (const strip of strips) {
+      for (let i = 0; i < stations.length; i++) {
+        const st = stations[i];
+        const seam = Math.floor(dists[i] / 4) !== Math.floor((dists[i] - 0.15) / 4) && i > 0 ? 0.92 : 1.0;
+        const base = pos.length / 3;
+        const ax = st.position.x + st.right.x * strip.aOff;
+        const az = st.position.z + st.right.z * strip.aOff;
+        const bx = st.position.x + st.right.x * strip.bOff;
+        const bz = st.position.z + st.right.z * strip.bOff;
+        cA.setHex(baseHex).multiplyScalar(strip.shade * strip.aoA * seam);
+        cB.setHex(baseHex).multiplyScalar(strip.shade * strip.aoB * seam);
+        pos.push(ax, st.position.y + strip.aY, az, bx, st.position.y + strip.bY, bz);
+        col.push(cA.r, cA.g, cA.b, cB.r, cB.g, cB.b);
+        if (i > 0) {
+          if (strip.flip) idx.push(base - 2, base, base + 1, base - 2, base + 1, base - 1);
+          else idx.push(base - 2, base + 1, base, base - 2, base - 1, base + 1);
+        }
+      }
+    }
+
+    // Closed end caps where the wall plugs flush into both crash attenuators.
+    const capCol = new THREE.Color(baseHex).multiplyScalar(endCaps.shade);
+    for (const isEnd of [false, true]) {
+      const st = isEnd ? stations[stations.length - 1] : stations[0];
+      const hw = endCaps.halfW;
+      const p0: [number, number, number] = [st.position.x - st.right.x * hw, st.position.y + endCaps.botY, st.position.z - st.right.z * hw];
+      const p1: [number, number, number] = [st.position.x + st.right.x * hw, st.position.y + endCaps.botY, st.position.z + st.right.z * hw];
+      const p2: [number, number, number] = [st.position.x + st.right.x * hw, st.position.y + endCaps.topY, st.position.z + st.right.z * hw];
+      const p3: [number, number, number] = [st.position.x - st.right.x * hw, st.position.y + endCaps.topY, st.position.z - st.right.z * hw];
+      if (isEnd) pushFace(pos, col, idx, p0, p1, p2, p3, capCol, capCol);
+      else pushFace(pos, col, idx, p1, p0, p3, p2, capCol, capCol);
+    }
+
+    const geom = new THREE.BufferGeometry();
+    geom.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geom.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    geom.setIndex(idx);
+    geom.computeVertexNormals();
+    const mat = new THREE.MeshStandardMaterial({ roughness, vertexColors: true, side: THREE.DoubleSide });
+    const mesh = new THREE.Mesh(geom, mat);
+    mesh.name = name;
+    mesh.castShadow = mesh.receiveShadow = true;
+    return mesh;
+  };
+
+  const hw = PIT_WALL_WIDTH * 0.5;
+  const wallBot = -0.18;
+  const wallTop = PIT_WALL_HEIGHT;
+  // Separate face strips preserve crisp vertical shading while bending smoothly around corners.
+  const concrete = buildSwept(
+    'Spa pit wall',
+    0xb6b5a7,
+    0.82,
+    [
+      { aOff: -hw, bOff: -hw, aY: wallBot, bY: wallTop, aoA: 0.72, aoB: 1.0, flip: true, shade: 0.96 },
+      { aOff: hw, bOff: hw, aY: wallBot, bY: wallTop, aoA: 0.72, aoB: 1.0, flip: false, shade: 0.92 },
+      { aOff: -hw, bOff: hw, aY: wallTop, bY: wallTop, aoA: 1.0, aoB: 1.0, flip: true, shade: 1.02 },
+    ],
+    { halfW: hw, botY: wallBot, topY: wallTop, shade: 0.86 },
+  );
+
+  const capHw = hw + 0.035;
+  const capBot = wallTop - 0.02;
+  const capTop = wallTop + 0.10;
+  const wallCap = buildSwept(
+    'Pit wall coping cap',
+    0x40484b,
+    0.75,
+    [
+      { aOff: -capHw, bOff: -capHw, aY: capBot, bY: capTop, aoA: 0.85, aoB: 1.0, flip: true, shade: 0.92 },
+      { aOff: capHw, bOff: capHw, aY: capBot, bY: capTop, aoA: 0.85, aoB: 1.0, flip: false, shade: 0.90 },
+      { aOff: -capHw, bOff: capHw, aY: capTop, bY: capTop, aoA: 1.0, aoB: 1.0, flip: true, shade: 1.04 },
+      { aOff: -capHw, bOff: -hw, aY: capBot, bY: capBot, aoA: 0.75, aoB: 0.75, flip: false, shade: 0.78 },
+      { aOff: hw, bOff: capHw, aY: capBot, bY: capBot, aoA: 0.75, aoB: 0.75, flip: false, shade: 0.78 },
+    ],
+    { halfW: capHw, botY: capBot, topY: capTop, shade: 0.82 },
+  );
+
+  root.add(concrete, wallCap);
+}
+
+function addPitWallFence(root: THREE.Group, stations: TrackSpline['walls']['pitWallStations'],
   venue: SpaLandscape['profile'] | undefined, pitSide: -1 | 1): void {
-  const boards = venue
-    ? new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 0.63).rotateY(pitSide > 0 ? -Math.PI / 2 : Math.PI / 2),
+  const boardStations: TrackSpline['walls']['pitWallStations'][number][] = [];
+  let accum = 8;
+  for (let i = 0; i < stations.length; i++) {
+    const st = stations[i];
+    if (i > 0) {
+      const prev = stations[i - 1].position;
+      accum += Math.hypot(st.position.x - prev.x, st.position.z - prev.z);
+    }
+    if (venue && accum >= 7.8 && Math.abs(st.curvature) < 0.025) {
+      boardStations.push(st);
+      accum = 0;
+    }
+  }
+  const boards = venue && boardStations.length > 0
+    ? new THREE.InstancedMesh(
+      new THREE.PlaneGeometry(3.6, 0.63).rotateY(pitSide > 0 ? -Math.PI / 2 : Math.PI / 2),
       new THREE.MeshStandardMaterial({ roughness: 0.78, metalness: 0.0, map: createCircuitSign(venue.id === 'red-bull-ring' ? 'SPIELBERG' :
         venue.id === 'albert-park' ? 'MELBOURNE' : venue.id === 'buddh' ? 'BUDDH' : venue.name.toUpperCase(), '#e9ebed', venue.accent, 512) }),
-      Math.ceil(sections.length / 3))
+      boardStations.length,
+    )
     : undefined;
-  const part = new THREE.Object3D();
-  const points: DebrisPolylinePoint[] = [];
-  for (const [i, { center, tangent, length }] of sections.entries()) {
-    part.rotation.set(0, Math.atan2(-tangent.x, -tangent.z), 0);
-    part.position.set(center.x, center.y, center.z);
-    if (boards && i % 3 === 0) {
-      part.translateX(pitSide > 0 ? -PIT_WALL_WIDTH * 0.5 - 0.005 : PIT_WALL_WIDTH * 0.5 + 0.005);
-      part.scale.set(1, 1, Math.min(4.1, length * 0.88));
-      part.updateMatrix();
-      boards.setMatrixAt(i / 3, part.matrix);
-    }
-    const halfLen = length * 0.5 + 0.0175;
-    const hLen = Math.hypot(tangent.x, tangent.z) || 1;
-    // Overhang leans strictly toward the main race track regardless of pitSide (-1 left or +1 right).
-    const outX = (-tangent.z / hLen) * pitSide;
-    const outZ = (tangent.x / hLen) * pitSide;
-    const wallTopY = center.y + PIT_WALL_HEIGHT / 2 + 0.10;
-    const baseY = wallTopY - DEBRIS_UPRIGHT_BASE_Y;
-    if (i === 0) {
-      points.push({
-        x: center.x - tangent.x * halfLen,
-        y: center.y - tangent.y * halfLen,
-        z: center.z - tangent.z * halfLen,
-        outX,
-        outZ,
-        fullBarrier: false,
-        baseY: baseY - tangent.y * halfLen,
-        centerDepthOffset: 0,
-      });
-    }
-    points.push({
-      x: center.x + tangent.x * halfLen,
-      y: center.y + tangent.y * halfLen,
-      z: center.z + tangent.z * halfLen,
-      outX,
-      outZ,
-      fullBarrier: false,
-      baseY: baseY + tangent.y * halfLen,
-      centerDepthOffset: 0,
-    });
-  }
   if (boards) {
+    const part = new THREE.Object3D();
+    for (let i = 0; i < boardStations.length; i++) {
+      const st = boardStations[i];
+      part.rotation.set(0, Math.atan2(-st.tangent.x, -st.tangent.z), 0);
+      part.position.set(
+        st.position.x - st.right.x * pitSide * (PIT_WALL_WIDTH * 0.5 + 0.006),
+        st.position.y + PIT_WALL_HEIGHT * 0.5,
+        st.position.z - st.right.z * pitSide * (PIT_WALL_WIDTH * 0.5 + 0.006),
+      );
+      part.updateMatrix();
+      boards.setMatrixAt(i, part.matrix);
+    }
     boards.receiveShadow = true;
     root.add(boards);
   }
+
+  // Feed one clean smooth centerline polyline (with local curvature) directly into the catch fence builder.
+  const points: DebrisPolylinePoint[] = stations.map(st => ({
+    x: st.position.x,
+    y: st.position.y,
+    z: st.position.z,
+    // Overhang leans strictly toward the main race track regardless of pitSide (-1 left or +1 right).
+    outX: st.right.x * pitSide,
+    outZ: st.right.z * pitSide,
+    curvature: st.curvature,
+    fullBarrier: false,
+    baseY: st.position.y + PIT_WALL_HEIGHT + 0.10 - DEBRIS_UPRIGHT_BASE_Y,
+    centerDepthOffset: 0,
+  }));
 
   const fenceGroup = buildDebrisBarrierGroup([{ points }], { mode: 'pitwall' });
   if (fenceGroup) root.add(fenceGroup);

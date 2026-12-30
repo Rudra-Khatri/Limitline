@@ -45,6 +45,14 @@ interface PitWallSection {
   length: number;
 }
 
+export interface PitWallStation {
+  position: Vec3;
+  right: Vec3;
+  tangent: Vec3;
+  curvature: number;
+  s: number;
+}
+
 export interface PitRetainingStation {
   position: Vec3;
   right: Vec3;
@@ -75,6 +83,7 @@ const cellKey = (x: number, z: number): number => x * 65536 + z;
 
 /** Shares the guardrail path and pit wall sections used by the rendered scene. */
 export class TrackWalls {
+  public readonly pitWallStations: PitWallStation[] = [];
   public readonly pitWallSections: PitWallSection[] = [];
   public readonly pitRetainingRuns: PitRetainingStation[][] = [];
   private readonly grid = new Map<number, WallSegment[]>();
@@ -98,80 +107,248 @@ export class TrackWalls {
 
     if (!pitLane.path || !pitLane.wall) return;
     const wall = pitLane.wall;
-    const pitSide = pitLane.lateralOffset < 0 ? -1 : 1;
+    const pitSide: -1 | 1 = pitLane.lateralOffset < 0 ? -1 : 1;
     const total = track.totalLength;
     const wrapFwd = (from: number, to: number) => ((to - from) % total + total) % total;
+    const signedFwd = (from: number, to: number) => {
+      const d = wrapFwd(from, to);
+      return d > total * 0.5 ? d - total : d;
+    };
     const centerS = wall.centerS ?? 0;
     const wallStartS = ((centerS - wall.beforeFinish) % total + total) % total;
     const wallLenAuthored = wall.beforeFinish + wall.afterFinish;
     const wallEndS = (wallStartS + wallLenAuthored) % total;
     const span = pitDividerSpan(track);
 
-    const wallPts: Vec3[] = [];
-    const safeOffset = (s: number, targetShoulder: number): Vec3 => {
-      const station = track.getInterpolatedAtS(s);
-      const hw = station.sample.halfWidth;
-      let off = targetShoulder;
-      // Keep the separating pit wall strictly clear of the pit fast lane on entry/exit curves.
-      const probe = track.getPitLocation(
-        station.pos.x + station.right.x * pitSide * (hw + off),
-        station.pos.z + station.right.z * pitSide * (hw + off),
-      );
-      if (probe && probe.distance < track.getPitLaneHalfWidth(probe.s) + 0.58) {
-        const pitInner = track.getPitStation(probe.s, -pitSide * track.getPitLaneHalfWidth(probe.s));
-        if (pitInner) {
-          const innerOff = pitSide * ((pitInner.position.x - station.pos.x) * station.right.x
-            + (pitInner.position.z - station.pos.z) * station.right.z) - hw;
-          if (innerOff > 1.05) off = clamp(innerOff * 0.5, 0.55, targetShoulder);
+    // Measure continuous distance from the main track outer edge to the pit fast-lane inner edge.
+    const measurePitGap = (s: number, maxProbe: number): number => {
+      const st = track.getInterpolatedAtS(s);
+      const hw = st.sample.halfWidth;
+      const inPit = (off: number): boolean => {
+        const px = st.pos.x + st.right.x * pitSide * (hw + off);
+        const pz = st.pos.z + st.right.z * pitSide * (hw + off);
+        const p = track.getPitLocation(px, pz);
+        return Boolean(p && p.distance < track.getPitLaneHalfWidth(p.s));
+      };
+      let prev = 0;
+      for (let probe = 0.25; probe <= maxProbe; probe += 0.25) {
+        if (inPit(probe)) {
+          let lo = prev;
+          let hi = probe;
+          for (let iter = 0; iter < 6; iter++) {
+            const mid = (lo + hi) * 0.5;
+            if (inPit(mid)) hi = mid;
+            else lo = mid;
+          }
+          return (lo + hi) * 0.5;
         }
+        prev = probe;
       }
-      const signed = pitSide * (hw + off);
-      return vec3(
-        station.pos.x + station.right.x * signed,
-        station.pos.y + signed * Math.sin(station.sample.bankingRad),
-        station.pos.z + station.right.z * signed,
-      );
+      return Infinity;
     };
 
+    let startS = wallStartS;
+    let spanLen = wallLenAuthored;
+    let entryAnchorOff = wall.shoulderM;
+    let exitAnchorOff = wall.shoulderM;
+    let useSpan = false;
     if (span) {
-      const signedFwd = (from: number, to: number) => {
-        const d = wrapFwd(from, to);
-        return d > total * 0.5 ? d - total : d;
-      };
-      const entryLead = signedFwd(span.entry.mainS, wallStartS);
-      const exitTail = signedFwd(wallEndS, span.exit.mainS);
-      const sampleSpan = (len: number, fromOff: number, toOff: number, originS: number, skipFirst: boolean) => {
-        const steps = Math.max(1, Math.ceil(len / 2.5));
-        for (let i = skipFirst ? 1 : 0; i <= steps; i++) {
-          const t = i / steps;
-          const off = fromOff + (toOff - fromOff) * smoothstep(0, 1, t);
-          wallPts.push(safeOffset(originS + len * t, off));
-        }
-      };
+      // Project both attenuator rear frames onto the main track centerline so the wall never folds back past an anchor.
+      const entryG = track.queryGround(span.entry.wallAnchor.x, span.entry.wallAnchor.z);
+      const exitG = track.queryGround(span.exit.wallAnchor.x, span.exit.wallAnchor.z);
+      const candidateLen = wrapFwd(entryG.trackS, exitG.trackS);
+      if (candidateLen > 2 && candidateLen < total * 0.55) {
+        useSpan = true;
+        startS = entryG.trackS;
+        spanLen = candidateLen;
+        entryAnchorOff = Math.max(0.45, pitSide * entryG.trackOffset - entryG.trackHalfWidth);
+        exitAnchorOff = Math.max(0.45, pitSide * exitG.trackOffset - exitG.trackHalfWidth);
+      }
+    }
 
-      const trimmedStart = entryLead < 0 ? Math.min(wallLenAuthored, -entryLead) : 0;
-      const trimmedEnd = exitTail < 0 ? Math.max(trimmedStart, wallLenAuthored + exitTail) : wallLenAuthored;
-      wallPts.push(vec3(span.entry.wallAnchor.x, span.entry.wallAnchor.y, span.entry.wallAnchor.z));
-      if (entryLead > 0.2 && entryLead < total * 0.35) {
-        sampleSpan(entryLead, span.entry.shoulderOffset, wall.shoulderM, span.entry.mainS, true);
+    // Solve a smooth C² lateral-offset curve on a uniform 1 m grid along the entire pit-wall span.
+    const gridN = Math.max(2, Math.ceil(spanLen));
+    const gridStep = spanLen / gridN;
+    const offsets = new Float64Array(gridN + 1);
+    const hardCap = new Float64Array(gridN + 1);
+    const entryLead = useSpan ? Math.max(0, signedFwd(startS, wallStartS)) : 0;
+    const exitTail = useSpan ? Math.max(0, signedFwd(wallEndS, (startS + spanLen) % total)) : 0;
+    const entryBlend = Math.min(45, entryLead > 1 ? entryLead : Math.min(30, spanLen * 0.25));
+    const exitBlend = Math.min(45, exitTail > 1 ? exitTail : Math.min(30, spanLen * 0.25));
+
+    for (let i = 0; i <= gridN; i++) {
+      const d = i * gridStep;
+      let target = wall.shoulderM;
+      if (useSpan) {
+        const tIn = entryBlend > 1e-3 ? smoothstep(0, entryBlend, d) : 1;
+        const tOut = exitBlend > 1e-3 ? smoothstep(spanLen - exitBlend, spanLen, d) : 0;
+        target = entryAnchorOff + (wall.shoulderM - entryAnchorOff) * tIn;
+        target = target + (exitAnchorOff - target) * tOut;
       }
-      const midLen = Math.max(0, trimmedEnd - trimmedStart);
-      if (midLen > 0.2) {
-        const authoredSteps = Math.max(1, Math.ceil(midLen / 2.5));
-        for (let i = 1; i <= authoredSteps; i++) {
-          const d = trimmedStart + (midLen * i) / authoredSteps;
-          wallPts.push(safeOffset(wallStartS + d, wall.shoulderM));
+      const gap = measurePitGap(startS + d, target + 1.5);
+      // Keep the wall smoothly centered whenever the pit corridor narrows — zero discontinuous jumps.
+      const cap = gap < Infinity ? Math.max(0.35, gap * 0.5) : Infinity;
+      hardCap[i] = cap;
+      offsets[i] = Math.min(target, cap);
+    }
+    if (useSpan) {
+      offsets[0] = entryAnchorOff;
+      offsets[gridN] = exitAnchorOff;
+    }
+
+    // Alternate clamped smoothing with pure smoothing so the curve stays strictly clear of the pit fast lane and C² smooth.
+    const tmp = new Float64Array(gridN + 1);
+    for (let pass = 0; pass < 18; pass++) {
+      tmp[0] = offsets[0];
+      tmp[gridN] = offsets[gridN];
+      const enforceCap = pass < 12;
+      for (let i = 1; i < gridN; i++) {
+        const avg = (offsets[i - 1] + 2 * offsets[i] + offsets[i + 1]) * 0.25;
+        tmp[i] = enforceCap ? Math.min(avg, hardCap[i]) : avg;
+      }
+      offsets.set(tmp);
+    }
+
+    const offsetAtD = (d: number): number => {
+      const u = clamp(d / gridStep, 0, gridN);
+      const lo = Math.min(gridN - 1, Math.floor(u));
+      const f = u - lo;
+      return offsets[lo] + (offsets[lo + 1] - offsets[lo]) * f;
+    };
+
+    const rawPointAt = (d: number): { pos: Vec3; s: number } => {
+      const s = (startS + d) % total;
+      const st = track.getInterpolatedAtS(s);
+      const signed = pitSide * (st.sample.halfWidth + offsetAtD(d));
+      return {
+        s,
+        pos: vec3(
+          st.pos.x + st.right.x * signed,
+          st.pos.y + signed * Math.sin(st.sample.bankingRad),
+          st.pos.z + st.right.z * signed,
+        ),
+      };
+    };
+
+    // Pin endpoints seamlessly into the exact rear frame of both crash attenuators.
+    const startRaw = rawPointAt(0).pos;
+    const endRaw = rawPointAt(spanLen).pos;
+    const dStart = useSpan && span
+      ? vec3(span.entry.wallAnchor.x - startRaw.x, span.entry.wallAnchor.y - startRaw.y, span.entry.wallAnchor.z - startRaw.z)
+      : vec3(0, 0, 0);
+    const dEnd = useSpan && span
+      ? vec3(span.exit.wallAnchor.x - endRaw.x, span.exit.wallAnchor.y - endRaw.y, span.exit.wallAnchor.z - endRaw.z)
+      : vec3(0, 0, 0);
+
+    // Resample adaptively so bends get sub-meter stations while straights stay lean.
+    const dsList: number[] = [0];
+    let cursor = 0;
+    while (cursor < spanLen - 0.1) {
+      const curS = (startS + cursor) % total;
+      const absCurv = Math.abs(track.getInterpolatedAtS(curS).sample.curvature);
+      const step = absCurv > 0.028 ? 0.65 : absCurv > 0.010 ? 1.0 : 1.75;
+      if (spanLen - cursor <= step * 1.25) {
+        dsList.push(spanLen);
+        break;
+      }
+      cursor += step;
+      dsList.push(cursor);
+    }
+
+    const wallPts: Vec3[] = [];
+    const wallSs: number[] = [];
+    const taperLen = Math.min(8, spanLen * 0.25);
+    for (let i = 0; i < dsList.length; i++) {
+      const d = dsList[i];
+      if (useSpan && span && i === 0) {
+        wallPts.push(vec3(span.entry.wallAnchor.x, span.entry.wallAnchor.y, span.entry.wallAnchor.z));
+        wallSs.push(startS);
+        continue;
+      }
+      if (useSpan && span && i === dsList.length - 1) {
+        wallPts.push(vec3(span.exit.wallAnchor.x, span.exit.wallAnchor.y, span.exit.wallAnchor.z));
+        wallSs.push((startS + spanLen) % total);
+        continue;
+      }
+      const { pos, s } = rawPointAt(d);
+      if (useSpan) {
+        const wIn = 1 - smoothstep(0, taperLen, d);
+        const wOut = smoothstep(spanLen - taperLen, spanLen, d);
+        pos.x += dStart.x * wIn + dEnd.x * wOut;
+        pos.y += dStart.y * wIn + dEnd.y * wOut;
+        pos.z += dStart.z * wIn + dEnd.z * wOut;
+      }
+      wallPts.push(pos);
+      wallSs.push(s);
+    }
+
+    // Arc-length Taubin fairing removes 2 m centerline spline facets on sharp turns (e.g. RBR Turn 1)
+    // without shrinking circular arcs inward or shifting points along adaptive spacing transitions.
+    if (wallPts.length >= 4) {
+      const scratch = wallPts.map(p => vec3(p.x, p.y, p.z));
+      const taubinPass = (factor: number) => {
+        scratch[0] = wallPts[0];
+        scratch[wallPts.length - 1] = wallPts[wallPts.length - 1];
+        for (let i = 1; i < wallPts.length - 1; i++) {
+          const prev = wallPts[i - 1];
+          const curr = wallPts[i];
+          const next = wallPts[i + 1];
+          const l1 = Math.hypot(curr.x - prev.x, curr.z - prev.z);
+          const l2 = Math.hypot(next.x - curr.x, next.z - curr.z);
+          const t = l1 + l2 > 1e-6 ? l1 / (l1 + l2) : 0.5;
+          const mx = prev.x + (next.x - prev.x) * t;
+          const my = prev.y + (next.y - prev.y) * t;
+          const mz = prev.z + (next.z - prev.z) * t;
+          scratch[i].x = curr.x + factor * (mx - curr.x);
+          scratch[i].y = curr.y + factor * (my - curr.y);
+          scratch[i].z = curr.z + factor * (mz - curr.z);
         }
+        for (let i = 1; i < wallPts.length - 1; i++) {
+          wallPts[i].x = scratch[i].x;
+          wallPts[i].y = scratch[i].y;
+          wallPts[i].z = scratch[i].z;
+        }
+      };
+      for (let pass = 0; pass < 10; pass++) {
+        taubinPass(0.5);
+        taubinPass(-0.48);
       }
-      if (exitTail > 0.2 && exitTail < total * 0.35) {
-        sampleSpan(exitTail, wall.shoulderM, span.exit.shoulderOffset, wallEndS, true);
+    }
+
+    // Compute smooth central-difference tangents, horizontal normals, and local curve curvature.
+    for (let i = 0; i < wallPts.length; i++) {
+      const prev = wallPts[Math.max(0, i - 1)];
+      const next = wallPts[Math.min(wallPts.length - 1, i + 1)];
+      const dx = next.x - prev.x;
+      const dy = next.y - prev.y;
+      const dz = next.z - prev.z;
+      const tLen = Math.hypot(dx, dy, dz) || 1;
+      const hLen = Math.hypot(dx, dz) || 1;
+      const tangent = vec3(dx / tLen, dy / tLen, dz / tLen);
+      const right = vec3(-dz / hLen, 0, dx / hLen);
+      let curvature = 0;
+      if (i > 0 && i < wallPts.length - 1) {
+        const ax = wallPts[i].x - prev.x;
+        const az = wallPts[i].z - prev.z;
+        const bx = next.x - wallPts[i].x;
+        const bz = next.z - wallPts[i].z;
+        const l1 = Math.hypot(ax, az);
+        const l2 = Math.hypot(bx, bz);
+        if (l1 > 1e-3 && l2 > 1e-3) {
+          const cross = (ax * bz - az * bx) / (l1 * l2);
+          const dot = clamp((ax * bx + az * bz) / (l1 * l2), -1, 1);
+          curvature = Math.abs(Math.atan2(cross, dot)) / ((l1 + l2) * 0.5);
+        }
+      } else {
+        curvature = Math.abs(track.getInterpolatedAtS(wallSs[i]).sample.curvature);
       }
-      wallPts.push(vec3(span.exit.wallAnchor.x, span.exit.wallAnchor.y, span.exit.wallAnchor.z));
-    } else {
-      const count = Math.ceil(wallLenAuthored / 2.5);
-      for (let i = 0; i <= count; i++) {
-        wallPts.push(safeOffset(wallStartS + (wallLenAuthored * i) / count, wall.shoulderM));
-      }
+      this.pitWallStations.push({ position: wallPts[i], right, tangent, curvature, s: wallSs[i] });
+    }
+    // Propagate neighbor curvature to endpoints for crisp bay sizing at crash cushions.
+    if (this.pitWallStations.length >= 3) {
+      this.pitWallStations[0].curvature = Math.max(this.pitWallStations[0].curvature, this.pitWallStations[1].curvature);
+      const last = this.pitWallStations.length - 1;
+      this.pitWallStations[last].curvature = Math.max(this.pitWallStations[last].curvature, this.pitWallStations[last - 1].curvature);
     }
 
     for (let i = 1; i < wallPts.length; i++) {
@@ -186,7 +363,7 @@ export class TrackWalls {
         center: vec3((start.x + end.x) * 0.5, (start.y + end.y) * 0.5 + PIT_WALL_HEIGHT / 2,
           (start.z + end.z) * 0.5),
         tangent: vec3(dx / length, dy / length, dz / length),
-        length: length + 0.045,
+        length,
       });
       this.addSegment(start, end, (PIT_WALL_WIDTH + 0.07) / 2, PIT_WALL_HEIGHT + 0.10);
     }
