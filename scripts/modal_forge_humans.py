@@ -75,6 +75,13 @@ def forge_all(mode: str = "all") -> dict[str, bytes]:
         if proc.returncode != 0:
             raise RuntimeError(f"{label} failed with exit code {proc.returncode}")
 
+    if mode == "list":
+        root = Path("/opt/mpfb_assets")
+        for sub in ("hair", "clothes"):
+            items = sorted(p.name for p in (root / sub).rglob("*.mhclo")) if (root / sub).exists() else []
+            print(sub, len(items), items)
+        return {}
+
     if mode in ("all", "helmet_ext"):
         src = Path("/opt/raw_helmet.glb")
         if src.exists():
@@ -95,12 +102,12 @@ def forge_all(mode: str = "all") -> dict[str, bytes]:
 
     if mode in ("all", "driver"):
         run_cmd(
-            "Build CC0 MPFB2 Full-Body Driver",
+            "Build CC0 MPFB2 Full-Body Driver (Nomex Suit + 6 Hairs + Hero Pose)",
             ["blender", "--background", "--python", "/opt/scripts/build_mpfb2_driver.py", "--", str(out), "/opt/mpfb_assets"],
         )
         run_cmd(
-            "Render Driver Full 2x2 Cycles Sheet",
-            ["blender", "--background", "--python", "/opt/scripts/render_studio_sheet.py", "--", str(out / "driver_full.glb"), str(out / "driver_full_sheet.png"), "24"],
+            "Render Driver Full 2x2 Cycles Sheet (with held CC0 Helmet)",
+            ["blender", "--background", "--python", "/opt/scripts/render_studio_sheet.py", "--", str(out / "driver_full.glb"), str(out / "driver_full_sheet.png"), "24", "/opt/raw_helmet.glb"],
         )
 
     for fn in sorted(out.iterdir()):

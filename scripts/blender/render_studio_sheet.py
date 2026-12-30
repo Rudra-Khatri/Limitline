@@ -95,14 +95,76 @@ def main():
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.import_scene.gltf(filepath=glb_path)
 
-    meshes = [o for o in bpy.context.scene.objects if o.type == "MESH"]
+    # If alternate hairstyles are embedded in driver_full.glb, show only default 'Hair_short-crop' in QA render!
+    for o in bpy.context.scene.objects:
+        if o.type == "MESH" and o.name.startswith("Hair_") and o.name != "Hair_short-crop":
+            o.hide_render = True
+            o.hide_viewport = True
+
+    # If a Hero animation exists, jump to frame 1 so Cycles renders the hero standing pose!
+    if bpy.data.actions:
+        bpy.context.scene.frame_set(1)
+        bpy.context.view_layer.update()
+
+    # Helper using evaluated depsgraph so posed skeletal meshes give exact world bounds!
+    def eval_bounds(objs):
+        dg = bpy.context.evaluated_depsgraph_get()
+        mn = Vector((1e9, 1e9, 1e9))
+        mx = Vector((-1e9, -1e9, -1e9))
+        for o in objs:
+            ev = o.evaluated_get(dg)
+            me = ev.to_mesh()
+            if me and len(me.vertices) > 0:
+                mw = ev.matrix_world
+                for v in me.vertices:
+                    p = mw @ v.co
+                    mn.x = min(mn.x, p.x); mn.y = min(mn.y, p.y); mn.z = min(mn.z, p.z)
+                    mx.x = max(mx.x, p.x); mx.y = max(mx.y, p.y); mx.z = max(mx.z, p.z)
+                ev.to_mesh_clear()
+        return mn, mx
+
+    visible_driver = [o for o in bpy.context.scene.objects if o.type == "MESH" and not o.hide_render]
+    bmin_d, bmax_d = eval_bounds(visible_driver)
+    # Shift driver root cleanly so soles rest dead-flush on Z = 0.0 studio floor!
+    roots = [o for o in bpy.context.scene.objects if o.parent is None]
+    for r in roots:
+        r.location.z -= bmin_d.z
     bpy.context.view_layer.update()
-    corners = [o.matrix_world @ Vector(c) for o in meshes for c in o.bound_box]
-    xs = [c.x for c in corners]
-    ys = [c.y for c in corners]
-    zs = [c.z for c in corners]
-    bmin = Vector((min(xs), min(ys), min(zs)))
-    bmax = Vector((max(xs), max(ys), max(zs)))
+
+    # Optional: if helmet sits alongside driver GLB, preview it nestled cleanly at the driver's cradle!
+    if len(argv) >= 4 and os.path.isfile(argv[3]):
+        import json
+        try:
+            sockets_path = os.path.join(os.path.dirname(os.path.abspath(glb_path)), "driver_sockets.json")
+            if os.path.isfile(sockets_path):
+                with open(sockets_path, "r", encoding="utf-8") as fh:
+                    sock = json.load(fh)["helmetCradle"]
+                hx, hy, hz = sock["x"], -sock["z"], sock["y"]
+                before = set(bpy.context.scene.objects)
+                bpy.ops.import_scene.gltf(filepath=argv[3])
+                new_objs = [o for o in bpy.context.scene.objects if o not in before and o.type == "MESH"]
+                # Bright motorsport satin-crimson/white preview shell ONLY in QA sheet so clearance pops clearly
+                pmat = bpy.data.materials.new("PreviewHelmetMat")
+                pmat.use_nodes = True
+                pbsdf = pmat.node_tree.nodes.get("Principled BSDF")
+                pbsdf.inputs["Base Color"].default_value = (0.86, 0.14, 0.16, 1.0)
+                pbsdf.inputs["Roughness"].default_value = 0.22
+                pbsdf.inputs["Metallic"].default_value = 0.35
+                if "Coat Weight" in pbsdf.inputs:
+                    pbsdf.inputs["Coat Weight"].default_value = 1.0
+                for ho in new_objs:
+                    ho.location = Vector((hx, hy, hz - 0.1375))
+                    # Visor angled boldly outward-forward toward viewer
+                    ho.rotation_euler = (0.04, -0.06, -0.35)
+                    ho.data.materials.clear()
+                    ho.data.materials.append(pmat)
+                print(f"[RENDER] Mounted QA helmet at ({hx:.3f}, {hy:.3f}, {hz:.3f})")
+        except Exception as exc:
+            print(f"[RENDER] Could not preview held helmet: {exc}")
+
+    meshes = [o for o in bpy.context.scene.objects if o.type == "MESH" and not o.hide_render]
+    bpy.context.view_layer.update()
+    bmin, bmax = eval_bounds(meshes)
     center = (bmin + bmax) * 0.5
     size = bmax - bmin
     radius = max(size.x, size.y, size.z) * 0.55
@@ -116,7 +178,7 @@ def main():
 
     tall = size.z > max(size.x, size.y) * 1.15
     dist = radius * (3.75 if tall else 3.25)
-    head_focus = center + Vector((0.0, 0.0, size.z * (0.34 if tall else 0.06)))
+    head_focus = center + Vector((0.0, 0.0, size.z * (0.375 if tall else 0.06)))
     views = [
         ("front34", center + Vector((-0.78, -0.88, 0.20)).normalized() * dist, center, False, 1.0, 50.0 if tall else 56.0),
         ("rear34", center + Vector((0.82, 0.86, 0.24)).normalized() * dist, center, False, 1.0, 50.0 if tall else 56.0),

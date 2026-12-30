@@ -959,21 +959,26 @@ export async function openCareerHub(cb: CareerHubCallbacks): Promise<() => void>
       });
     });
     const mutateDriver = (fn: (d: DriverProfile) => void, fullRender = false) => {
+      const current = state ?? s;
       const nextDriver: DriverProfile = {
-        ...s.driver,
-        faceMorphs: { ...s.driver.faceMorphs },
-        helmet: { ...s.driver.helmet },
+        ...current.driver,
+        faceMorphs: { ...current.driver.faceMorphs },
+        helmet: { ...current.driver.helmet },
       };
       fn(nextDriver);
-      void persist({ ...s, driver: nextDriver }, fullRender);
-      if (!fullRender) updateHelmetCanvas();
+      const nextState: CareerState = { ...current, driver: nextDriver };
+      state = nextState;
+      void storage.setKV(CAREER_STORAGE_KEY, nextState);
+      if (fullRender && !closed) render();
+      else updateHelmetCanvas();
     };
     backdrop.querySelector('#cd-export-uv')?.addEventListener('click', () => {
-      const url = exportHelmetTextureDataUrl(s.driver.helmet, s.driver);
+      const cur = state ?? s;
+      const url = exportHelmetTextureDataUrl(cur.driver.helmet, cur.driver);
       if (!url) return;
       const a = document.createElement('a');
       a.href = url;
-      a.download = `limitline-helmet-${s.driver.code.toLowerCase()}-${s.driver.number}.png`;
+      a.download = `limitline-helmet-${cur.driver.code.toLowerCase()}-${cur.driver.number}.png`;
       a.click();
     });
     backdrop.querySelectorAll<HTMLButtonElement>('[data-hpreset]').forEach(btn => {
@@ -1055,8 +1060,8 @@ export async function openCareerHub(cb: CareerHubCallbacks): Promise<() => void>
         input.setSelectionRange(caret, caret);
       }
     });
-    backdrop.querySelector('#cr-sfx')?.addEventListener('change', e => void persist({ ...s, radioSfx: (e.target as HTMLInputElement).checked }, false));
-    backdrop.querySelector('#cr-voice')?.addEventListener('change', e => void persist({ ...s, voiceRadio: (e.target as HTMLInputElement).checked }, false));
+    backdrop.querySelector('#cr-sfx')?.addEventListener('change', e => void persist({ ...(state ?? s), radioSfx: (e.target as HTMLInputElement).checked }, false));
+    backdrop.querySelector('#cr-voice')?.addEventListener('change', e => void persist({ ...(state ?? s), voiceRadio: (e.target as HTMLInputElement).checked }, false));
     backdrop.querySelectorAll<HTMLButtonElement>('[data-play-radio]').forEach(btn => {
       btn.addEventListener('click', () => {
         const msg = RADIO_LIBRARY.find(m => m.id === btn.dataset.playRadio);
